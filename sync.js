@@ -72,6 +72,24 @@
       return localGetAll(lc);
     },
 
+    // MC only: every saved module, every LC, in one call — the data behind the National Overview.
+    async loadNational(){
+      if(window.SYNC.enabled){
+        const a = auth();
+        const out = await call('load', {token:a && a.token}); // no lc → backend returns every LC
+        return out.ok ? out.sections : [];
+      }
+      // No backend yet: the best this browser can do is whatever LCs were tried locally on it.
+      const out = [];
+      for(let i=0;i<localStorage.length;i++){
+        const k = localStorage.key(i);
+        if(k && k.indexOf(LOCAL_PREFIX)===0){
+          try{ out.push(JSON.parse(localStorage.getItem(k))); }catch(e){}
+        }
+      }
+      return out;
+    },
+
     async loadOne(lc, module){
       if(window.SYNC.enabled){
         const a = auth();

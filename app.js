@@ -114,8 +114,15 @@ function renderShell(){
     el('button',{onclick:()=>{ window.SYNC.clearAuth(); boot(); }},['switch']),
   ]));
 
+  rail.appendChild(buildNav());
+  root.appendChild(el('div',{class:'shell'},[rail, el('main',{id:'main'})]));
+  openModule(currentModuleId || (STATE.kind==='mc' ? 'national_overview' : 'overview_dash'));
+}
+
+function buildNav(){
   const nav = el('div',{class:'nav'});
-  nav.appendChild(navLink('overview_dash', '📊', 'Dashboard'));
+  if(STATE.kind==='mc') nav.appendChild(navLink('national_overview', '🌍', 'National Overview'));
+  nav.appendChild(navLink('overview_dash', '📊', 'LC Dashboard'));
   GROUPS.forEach(g=>{
     nav.appendChild(el('div',{class:'nav-group'},[g.label]));
     const mods = MODULES.filter(m=>m.group===g.id);
@@ -129,9 +136,7 @@ function renderShell(){
       mods.forEach(m=> nav.appendChild(navLink(m.id, m.emoji, m.label)));
     }
   });
-  rail.appendChild(nav);
-  root.appendChild(el('div',{class:'shell'},[rail, el('main',{id:'main'})]));
-  openModule(currentModuleId || 'overview_dash');
+  return nav;
 }
 
 function navLink(id, emoji, label){
@@ -141,13 +146,14 @@ function navLink(id, emoji, label){
   return a;
 }
 
-function openModule(id){
+async function openModule(id){
   currentModuleId = id;
   document.querySelectorAll('.step').forEach(s=>s.classList.remove('active'));
   renderShellNavActive();
   const main = document.getElementById('main');
   main.innerHTML = '';
   if(id==='overview_dash'){ renderDashboard(main); return; }
+  if(id==='national_overview'){ await renderNationalOverview(main); return; }
   const mod = moduleById(id);
   if(!mod){ main.appendChild(el('p',{},['Not found.'])); return; }
   renderModulePage(main, mod);
@@ -156,22 +162,19 @@ function renderShellNavActive(){
   // Re-render just the rail's active state by rebuilding nav (cheap enough).
   const rail = document.querySelector('.rail'); if(!rail) return;
   const old = rail.querySelector('.nav'); if(!old) return;
-  const nav = el('div',{class:'nav'});
-  nav.appendChild(navLink('overview_dash', '📊', 'Dashboard'));
-  GROUPS.forEach(g=>{
-    nav.appendChild(el('div',{class:'nav-group'},[g.label]));
-    const mods = MODULES.filter(m=>m.group===g.id);
-    if(g.id==='strategy'){
-      LCVP_ROLES.forEach(role=>{
-        nav.appendChild(el('div',{class:'nav-subgroup'},[role.label]));
-        nav.appendChild(navLink('strategy_'+role.id, '🧭', 'Strategy'));
-        nav.appendChild(navLink('jd_'+role.id, '📝', 'JD'));
-      });
-    } else {
-      mods.forEach(m=> nav.appendChild(navLink(m.id, m.emoji, m.label)));
-    }
+  rail.replaceChild(buildNav(), old);
+}
+
+// Every storage id a module can occupy (so completion tracking covers composite / perRole modules too).
+function moduleStorageIds(m){
+  const parts = m.parts || [{id:'main', instancing:m.instancing, roles:m.roles}];
+  const ids = [];
+  parts.forEach(p=>{
+    const base = m.id + (p.id!=='main' ? '__'+p.id : '');
+    if(p.instancing==='perRole') (p.roles||ROLES).forEach(r=> ids.push(base+'__'+r.id));
+    else ids.push(base);
   });
-  rail.replaceChild(nav, old);
+  return ids;
 }
 
 /* ============================= DATA ACCESS ============================= */
@@ -347,17 +350,86 @@ function renderDashboard(main){
   tiles.appendChild(statTile('#Members goal', members||'—',''));
   panel.appendChild(tiles);
 
-  panel.appendChild(el('div',{class:'block-title'},['Section completion']));
+  panel.appendChild(el('div',{class:'block-title'},['Section completion — '+sectionCompletion(STATE.sections).done+'/'+sectionCompletion(STATE.sections).total+' done']));
   const grid = el('div',{class:'progress-grid'});
-  MODULES.filter(m=>!m.parts).forEach(m=>{
-    const owner = m.owner;
-    const ids = m.instancing==='perRole' ? (m.roles||ROLES).map(r=>m.id+'__'+r.id) : [m.id];
+  MODULES.forEach(m=>{
+    const ids = moduleStorageIds(m);
     const done = ids.filter(id=> STATE.sections.some(s=>s.module===id && s.data && Object.keys(s.data).length)).length;
     grid.appendChild(el('a',{class:'prog-chip'+(done?' done':''), onclick:()=>openModule(m.id)},[m.emoji+' '+m.label+(ids.length>1? ' ('+done+'/'+ids.length+')': (done? ' ✓':''))]));
   });
   panel.appendChild(grid);
   main.appendChild(panel);
 }
+function sectionCompletion(sections){
+  let total=0, done=0;
+  MODULES.forEach(m=>{
+    const ids = moduleStorageIds(m);
+    total += ids.length;
+    done += ids.filter(id=> sections.some(s=>s.module===id && s.data && Object.keys(s.data).length)).length;
+  });
+  return {total, done};
+}
+async function renderNationalOverview(main){
+  const panel = el('div',{class:'panel panel-wide'});
+  panel.appendChild(el('div',{class:'eyebrow'},['🌍 National Overview — MC view']));
+  panel.appendChild(el('h2',{},['Every LC, at a glance']));
+  if(!window.SYNC.enabled) panel.appendChild(el('p',{class:'intro'},['The backend isn\u2019t connected yet, so this only shows LCs tried in this browser. Once the Apps Script backend is deployed, every LC\u2019s real data will show here.']));
+
+  const all = await window.SYNC.loadNational();
+  const byLC = Object.fromEntries(LCS.map(lc=>[lc, all.filter(s=>s.lc===lc)]));
+
+  const exchIds = ['goal_ogv','goal_ogta','goal_ogte','goal_igv','goal_igta','goal_igte'];
+  const rows = LCS.map(lc=>{
+    const secs = byLC[lc];
+    const get = id => { const s = secs.find(x=>x.module===id); return (s && s.data) || {}; };
+    let apd=0, rea=0;
+    exchIds.forEach(id=>{ const d=get(id); apd += funnelTotal(d,'funnel','approvals') || Number(d.goalApd)||0; rea += funnelTotal(d,'funnel','realised')||0; });
+    const revenue = funnelTotal(get('goal_finance'),'revenue','total');
+    const members = get('lc_overview').members;
+    const comp = sectionCompletion(secs);
+    return {lc, apd, rea, revenue, members, pct: comp.total? Math.round(comp.done/comp.total*100):0, done:comp.done, total:comp.total};
+  });
+
+  const tiles = el('div',{class:'tiles'});
+  tiles.appendChild(statTile('Total #APD planned', rows.reduce((s,r)=>s+r.apd,0), ''));
+  tiles.appendChild(statTile('Total #REA planned', rows.reduce((s,r)=>s+r.rea,0), ''));
+  tiles.appendChild(statTile('Total revenue planned', rows.reduce((s,r)=>s+r.revenue,0).toLocaleString(), ''));
+  tiles.appendChild(statTile('LCs with any data', rows.filter(r=>r.done>0).length+' / '+LCS.length, ''));
+  panel.appendChild(tiles);
+
+  panel.appendChild(el('div',{class:'block-title'},['Planning completion by LC']));
+  rows.slice().sort((a,b)=>b.pct-a.pct).forEach(r=>{
+    panel.appendChild(el('div',{class:'bar-row', style:'cursor:pointer;', onclick:()=>viewLC(r.lc)},[
+      el('div',{class:'bar-label'},[r.lc]),
+      el('div',{class:'bar-track'},[el('div',{class:'bar-fill', style:'width:'+r.pct+'%'})]),
+      el('div',{class:'bar-value'},[r.pct+'%']),
+    ]));
+  });
+
+  panel.appendChild(el('div',{class:'block-title', style:'margin-top:24px;'},['Exchange goals by LC (click a row to open it)']));
+  const table = el('table',{class:'readout'});
+  table.appendChild(el('tr',{},[el('th',{},['LC']),el('th',{},['#APD']),el('th',{},['#REA']),el('th',{},['Revenue']),el('th',{},['#Members']),el('th',{},['Completion'])]));
+  rows.forEach(r=>{
+    const tr = el('tr',{style:'cursor:pointer;', onclick:()=>viewLC(r.lc)},[
+      el('td',{},[r.lc]), el('td',{},[String(r.apd)]), el('td',{},[String(r.rea)]),
+      el('td',{},[r.revenue? r.revenue.toLocaleString():'—']), el('td',{},[r.members||'—']),
+      el('td',{},[r.done+'/'+r.total]),
+    ]);
+    table.appendChild(tr);
+  });
+  panel.appendChild(table);
+  main.appendChild(panel);
+}
+
+async function viewLC(lc){
+  const a = readAuth();
+  writeAuth(Object.assign({}, a, {lc}));
+  STATE.lc = lc;
+  STATE.sections = await window.SYNC.loadAll(lc);
+  currentModuleId = 'overview_dash';
+  renderShell();
+}
+
 function statTile(label, value, sub){
   return el('div',{class:'tile'},[el('div',{class:'tile-label'},[label]), el('div',{class:'tile-value'},[String(value)]), sub? el('div',{class:'tile-sub'},[sub]) : null]);
 }
