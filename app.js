@@ -1,0 +1,540 @@
+/* LC Semester Planning — app shell, field renderer, and computed views.
+ * Depends on schema.js (MODULES/ROLES/GROUPS) and sync.js (window.SYNC). */
+(function(){
+'use strict';
+
+const LCS = ['Agadir','Ben Guerir','Casablanca','El Jadida','Marrakech','Meknes','Oujda','Rabat','Tangier'];
+// Soft gate for the no-backend / not-yet-deployed case — matched case-insensitively.
+const LC_PASSWORDS = Object.fromEntries(LCS.map(lc=>[lc, lc.toLowerCase().replace(/\s+/g,'')+'2526']));
+const MC_PASSWORD = 'mc2526';
+
+let STATE = { lc:null, role:null, kind:null, sections:[] }; // sections = cache of every saved doc for this LC
+
+function el(tag, attrs, kids){
+  const n = document.createElement(tag);
+  if(attrs) for(const k in attrs){
+    if(k==='class') n.className = attrs[k];
+    else if(k==='html') n.innerHTML = attrs[k];
+    else if(k.startsWith('on')) n.addEventListener(k.slice(2), attrs[k]);
+    else n.setAttribute(k, attrs[k]);
+  }
+  (kids||[]).forEach(k=>{ if(k!=null) n.appendChild(typeof k==='string' ? document.createTextNode(k) : k); });
+  return n;
+}
+function slug(s){ return String(s).toLowerCase().replace(/[^a-z0-9]+/g,'_').replace(/^_|_$/g,''); }
+
+/* ============================= AUTH ============================= */
+function readAuth(){ return window.SYNC.auth(); }
+function writeAuth(a){ window.SYNC.setAuth(a); }
+
+async function doLogin(password){
+  if(window.SYNC.enabled){
+    const out = await window.SYNC.login(password);
+    if(out.ok) return {ok:true, kind:out.kind, lc:out.lc, token:out.token};
+    return {ok:false};
+  }
+  const pw = (password||'').trim().toLowerCase();
+  if(MC_PASSWORD===pw) return {ok:true, kind:'mc', lc:null};
+  for(const lc in LC_PASSWORDS) if(LC_PASSWORDS[lc]===pw) return {ok:true, kind:'lc', lc};
+  return {ok:false};
+}
+
+function renderGate(){
+  const root = document.getElementById('app');
+  root.innerHTML = '';
+  const card = el('div',{class:'gate-card'},[
+    el('img',{src:'mc-logo.jpg', alt:'AIESEC in Morocco'}),
+    el('h1',{},['LC Semester Planning']),
+    el('p',{class:'tag'},["Enter your LC's password to start planning the term with your EB."]),
+  ]);
+  const input = el('input',{type:'password', placeholder:'LC password', autocomplete:'off'});
+  const err = el('p',{class:'err'});
+  const btn = el('button',{class:'btn btn-primary go'},['Join →']);
+  async function go(){
+    btn.setAttribute('disabled','');
+    err.textContent = 'Checking…';
+    const out = await doLogin(input.value);
+    btn.removeAttribute('disabled');
+    if(out.ok){ writeAuth(out); err.textContent=''; boot(); }
+    else err.textContent = "That password doesn't match any LC. Check with your coach / MCVP OD&TM.";
+  }
+  btn.addEventListener('click', go);
+  input.addEventListener('keydown', e=>{ if(e.key==='Enter') go(); });
+  card.appendChild(input); card.appendChild(btn); card.appendChild(err);
+  card.appendChild(el('p',{class:'note'},['Each LC has its own password.']));
+  root.appendChild(el('div',{class:'gate-screen'},[card]));
+}
+
+function renderRolePicker(){
+  const root = document.getElementById('app');
+  root.innerHTML = '';
+  const a = readAuth();
+  const wrap = el('div',{class:'mode-wrap'},[
+    el('img',{src:'mc-logo.jpg', alt:'AIESEC in Morocco'}),
+    el('h1',{},['Welcome, LC '+(a.lc||'')+'.']),
+    el('p',{class:'tag'},['Who are you on this EB? This decides which sections you can edit — everyone can still read the rest.']),
+  ]);
+  const grid = el('div',{class:'role-grid'});
+  ROLES.forEach(r=>{
+    const b = el('button',{class:'role-card', onclick:()=>{ writeAuth(Object.assign({}, a, {role:r.id})); boot(); }},[r.label]);
+    grid.appendChild(b);
+  });
+  wrap.appendChild(grid);
+  if(a.kind==='mc'){
+    const sel = el('select',{});
+    LCS.forEach(lc=> sel.appendChild(el('option',{value:lc},[lc])));
+    sel.value = a.lc || LCS[0];
+    sel.addEventListener('change', ()=>{ writeAuth(Object.assign({}, a, {lc:sel.value})); renderRolePicker(); });
+    wrap.appendChild(el('div',{class:'mc-pick'},[el('label',{},['Viewing LC: ']), sel]));
+  }
+  wrap.appendChild(el('button',{class:'btn btn-ghost', style:'margin-top:22px;', onclick:()=>{ window.SYNC.clearAuth(); boot(); }},['Sign out']));
+  root.appendChild(el('div',{class:'mode-screen'},[wrap]));
+}
+
+/* ============================= SHELL ============================= */
+let currentModuleId = null;
+
+async function boot(){
+  const a = readAuth();
+  if(!a || !a.kind){ renderGate(); return; }
+  if(a.kind==='lc' && !a.lc){ renderGate(); return; }
+  if(!a.role){ renderRolePicker(); return; }
+  STATE.lc = a.lc; STATE.role = a.role; STATE.kind = a.kind;
+  STATE.sections = await window.SYNC.loadAll(STATE.lc);
+  renderShell();
+}
+
+function renderShell(){
+  const root = document.getElementById('app');
+  root.innerHTML = '';
+  const rail = el('div',{class:'rail'});
+  rail.appendChild(el('div',{class:'brand'},[el('img',{src:'mc-logo.jpg',alt:''}), el('div',{},[el('div',{class:'name'},['LC Semester Planning']), el('div',{class:'sub'},['AIESEC in Morocco'])])]));
+  rail.appendChild(el('div',{class:'role-pill'},[
+    el('span',{},[(STATE.kind==='mc'?'MC · ':'LC ')+STATE.lc+' · '+ROLE_LABEL[STATE.role]]),
+    el('button',{onclick:()=>{ window.SYNC.clearAuth(); boot(); }},['switch']),
+  ]));
+
+  const nav = el('div',{class:'nav'});
+  nav.appendChild(navLink('overview_dash', '📊', 'Dashboard'));
+  GROUPS.forEach(g=>{
+    nav.appendChild(el('div',{class:'nav-group'},[g.label]));
+    const mods = MODULES.filter(m=>m.group===g.id);
+    if(g.id==='strategy'){
+      LCVP_ROLES.forEach(role=>{
+        nav.appendChild(el('div',{class:'nav-subgroup'},[role.label]));
+        nav.appendChild(navLink('strategy_'+role.id, '🧭', 'Strategy'));
+        nav.appendChild(navLink('jd_'+role.id, '📝', 'JD'));
+      });
+    } else {
+      mods.forEach(m=> nav.appendChild(navLink(m.id, m.emoji, m.label)));
+    }
+  });
+  rail.appendChild(nav);
+  root.appendChild(el('div',{class:'shell'},[rail, el('main',{id:'main'})]));
+  openModule(currentModuleId || 'overview_dash');
+}
+
+function navLink(id, emoji, label){
+  const a = el('a',{class:'step'+(id===currentModuleId?' active':''), onclick:(e)=>{ e.preventDefault(); openModule(id); }},[
+    el('span',{class:'emoji'},[emoji||'•']), el('span',{},[label]),
+  ]);
+  return a;
+}
+
+function openModule(id){
+  currentModuleId = id;
+  document.querySelectorAll('.step').forEach(s=>s.classList.remove('active'));
+  renderShellNavActive();
+  const main = document.getElementById('main');
+  main.innerHTML = '';
+  if(id==='overview_dash'){ renderDashboard(main); return; }
+  const mod = moduleById(id);
+  if(!mod){ main.appendChild(el('p',{},['Not found.'])); return; }
+  renderModulePage(main, mod);
+}
+function renderShellNavActive(){
+  // Re-render just the rail's active state by rebuilding nav (cheap enough).
+  const rail = document.querySelector('.rail'); if(!rail) return;
+  const old = rail.querySelector('.nav'); if(!old) return;
+  const nav = el('div',{class:'nav'});
+  nav.appendChild(navLink('overview_dash', '📊', 'Dashboard'));
+  GROUPS.forEach(g=>{
+    nav.appendChild(el('div',{class:'nav-group'},[g.label]));
+    const mods = MODULES.filter(m=>m.group===g.id);
+    if(g.id==='strategy'){
+      LCVP_ROLES.forEach(role=>{
+        nav.appendChild(el('div',{class:'nav-subgroup'},[role.label]));
+        nav.appendChild(navLink('strategy_'+role.id, '🧭', 'Strategy'));
+        nav.appendChild(navLink('jd_'+role.id, '📝', 'JD'));
+      });
+    } else {
+      mods.forEach(m=> nav.appendChild(navLink(m.id, m.emoji, m.label)));
+    }
+  });
+  rail.replaceChild(nav, old);
+}
+
+/* ============================= DATA ACCESS ============================= */
+function sectionData(storageId){
+  const s = STATE.sections.find(x=>x.module===storageId);
+  return (s && s.data) ? s.data : {};
+}
+function markSection(storageId, data){
+  const i = STATE.sections.findIndex(x=>x.module===storageId);
+  const rec = {lc:STATE.lc, module:storageId, data, status:'in_progress', updated:new Date().toISOString()};
+  if(i>=0) STATE.sections[i] = rec; else STATE.sections.push(rec);
+}
+function saveSection(storageId, data){
+  markSection(storageId, data);
+  window.SYNC.queueSave(STATE.lc, storageId, data, STATE.role);
+}
+
+/* ============================= MODULE PAGE ============================= */
+function renderModulePage(main, mod){
+  const panel = el('div',{class:'panel'});
+  panel.appendChild(el('div',{class:'eyebrow'},[mod.emoji+' '+(mod.group==='goals'?'Individual Goal Setting':mod.group==='context'?'General Context':mod.group==='strategy'?'LCVP Strategy & JD':'Communication')]));
+  panel.appendChild(el('h2',{},[mod.label]));
+  if(mod.intro) panel.appendChild(el('p',{class:'intro'},[mod.intro]));
+  if(mod.optional) panel.appendChild(el('p',{class:'intro'},['Optional section.']));
+
+  const parts = mod.parts || [Object.assign({id:'main', owner:mod.owner, instancing:mod.instancing, roles:mod.roles, fields:mod.fields, label:null}, {})];
+  parts.forEach(part=>{
+    if(part.label) panel.appendChild(el('h3',{class:'part-title'},[part.label]));
+    renderPart(panel, mod.id, part);
+  });
+  main.appendChild(panel);
+}
+
+function canEditPart(part){
+  if(STATE.kind==='mc') return false;
+  if(part.instancing==='perRole') return true; // everyone edits their own row
+  return part.owner==='any' || part.owner===STATE.role;
+}
+
+function renderPart(panel, modId, part){
+  const baseId = modId+(part.id!=='main' ? '__'+part.id : '');
+  if(part.instancing==='perRole'){
+    const storageId = baseId+'__'+STATE.role;
+    const editable = true;
+    const data = sectionData(storageId);
+    if(STATE.kind!=='mc'){
+      panel.appendChild(el('div',{class:'block-title'},['Your entry ('+ROLE_LABEL[STATE.role]+')']));
+      renderFields(panel, part.fields, data, (k,v)=>{ data[k]=v; saveSection(storageId, data); });
+    }
+    renderAggregate(panel, modId, baseId, part);
+    return;
+  }
+  const storageId = baseId;
+  const data = sectionData(storageId);
+  const editable = canEditPart(part);
+  if(!editable){
+    const ownerLabel = part.owner==='any' ? 'any EB member' : ROLE_LABEL[part.owner];
+    panel.appendChild(el('p',{class:'view-note'},['View only — edited by '+ownerLabel+'.']));
+  }
+  renderFields(panel, part.fields, data, (k,v)=>{ data[k]=v; if(editable) saveSection(storageId, data); }, !editable);
+}
+
+function renderAggregate(panel, modId, baseId, part){
+  const rows = (part.roles||ROLES).map(r=>({role:r, data: sectionData(baseId+'__'+r.id)}));
+  if(modId==='operations_focus') return renderOpsFocusAggregate(panel, rows);
+  if(modId==='lc_battles') return renderBattlesAggregate(panel, rows);
+  // generic fallback: show each role's table as read-only mini-cards
+  const box = el('div',{class:'block'},[el('div',{class:'block-title'},['Everyone\u2019s entries'])]);
+  rows.forEach(r=>{
+    if(!r.data || !Object.keys(r.data).length) return;
+    const card = el('div',{class:'mini-card'},[el('div',{class:'mini-head'},[r.role.label])]);
+    renderFields(card, part.fields, r.data, ()=>{}, true);
+    box.appendChild(card);
+  });
+  panel.appendChild(box);
+}
+
+function avg(nums){ const v=nums.filter(n=>typeof n==='number'&&!isNaN(n)); return v.length? v.reduce((a,b)=>a+b,0)/v.length : 0; }
+
+function renderOpsFocusAggregate(panel, rows){
+  const products = ['oGTa','iGTa','oGTe','iGTe','oGV','iGV'];
+  const pts = products.map(p=>{
+    const impacts=[], efforts=[];
+    rows.forEach(r=>{
+      const row = r.data && r.data.scores && r.data.scores[p];
+      if(!row) return;
+      const nums = k=>Number(row[k]); 
+      const imp = avg([nums('profit'),nums('marketReach'),nums('marketShare'),nums('lifecycle')]);
+      const eff = avg([nums('capacity'),nums('risk')]);
+      if(!isNaN(imp)) impacts.push(imp); if(!isNaN(eff)) efforts.push(eff);
+    });
+    return {product:p, impact:avg(impacts), effort:avg(efforts), n:impacts.length};
+  });
+  const box = el('div',{class:'block'},[el('div',{class:'block-title'},['Priority map — averaged across '+rows.filter(r=>r.data&&r.data.scores).length+' EB members'])]);
+  box.appendChild(quadrantChart(pts));
+  const table = el('table',{class:'readout'});
+  table.appendChild(el('tr',{},[el('th',{},['Product']),el('th',{},['Impact']),el('th',{},['Effort']),el('th',{},['Responses'])]));
+  pts.sort((a,b)=> (b.impact-b.effort)-(a.impact-a.effort)).forEach(p=>{
+    table.appendChild(el('tr',{},[el('td',{},[p.product]), el('td',{},[p.impact.toFixed(2)]), el('td',{},[p.effort.toFixed(2)]), el('td',{},[String(p.n)])]));
+  });
+  box.appendChild(table);
+  panel.appendChild(box);
+}
+
+function quadrantChart(pts){
+  const W=420,H=320,pad=40;
+  const x = v => pad + (v/5)*(W-2*pad);
+  const y = v => H-pad - (v/5)*(H-2*pad);
+  const svg = document.createElementNS('http://www.w3.org/2000/svg','svg');
+  svg.setAttribute('viewBox','0 0 '+W+' '+H); svg.setAttribute('class','quadrant');
+  function line(x1,y1,x2,y2,dash){ const l=document.createElementNS(svg.namespaceURI,'line'); l.setAttribute('x1',x1);l.setAttribute('y1',y1);l.setAttribute('x2',x2);l.setAttribute('y2',y2); l.setAttribute('stroke','rgba(255,255,255,0.14)'); if(dash) l.setAttribute('stroke-dasharray','4,4'); svg.appendChild(l); }
+  line(pad,pad,pad,H-pad); line(pad,H-pad,W-pad,H-pad);
+  line(pad,(H)/2,W-pad,(H)/2,true); line(W/2,pad,W/2,H-pad,true);
+  function text(cx,cy,s,anchor,size,color){ const t=document.createElementNS(svg.namespaceURI,'text'); t.setAttribute('x',cx);t.setAttribute('y',cy); t.setAttribute('text-anchor',anchor||'middle'); t.setAttribute('font-size',size||10); t.setAttribute('fill',color||'#cdb9b9'); t.textContent=s; svg.appendChild(t); }
+  text(W/2,16,'High impact / low effort = top priority','middle',10.5);
+  text(pad-6,H-pad+18,'low effort',  'start',9.5);
+  text(W-pad+6,H-pad+18,'high effort','end',9.5);
+  text(10,H-pad,'low',  'start',9); text(10,pad+8,'high impact','start',9);
+  pts.forEach(p=>{
+    const c = document.createElementNS(svg.namespaceURI,'circle');
+    c.setAttribute('cx',x(5-p.effort)); c.setAttribute('cy',y(p.impact)); c.setAttribute('r',p.n?9:4);
+    c.setAttribute('fill', p.n? 'rgba(255,45,45,0.75)':'rgba(255,255,255,0.15)');
+    svg.appendChild(c);
+    text(x(5-p.effort), y(p.impact)-13, p.product, 'middle', 11, '#fff');
+  });
+  return svg;
+}
+
+function renderBattlesAggregate(panel, rows){
+  const cats = ['Membership','Exchange','F&L','Ecosystem','Data'];
+  const agg = cats.map(c=>{
+    const vals = rows.map(r=> r.data && r.data.scores && r.data.scores[c] && Number(r.data.scores[c].score)).filter(v=>typeof v==='number'&&!isNaN(v));
+    return {category:c, score:avg(vals), n:vals.length};
+  }).sort((a,b)=>b.score-a.score);
+  const box = el('div',{class:'block'},[el('div',{class:'block-title'},['Ranked battles — averaged across '+rows.filter(r=>r.data&&r.data.scores).length+' EB members'])]);
+  agg.forEach((c,i)=>{
+    const bar = el('div',{class:'bar-row'},[
+      el('div',{class:'bar-label'},['#'+(i+1)+' '+c.category]),
+      el('div',{class:'bar-track'},[el('div',{class:'bar-fill', style:'width:'+(c.score/5*100)+'%'})]),
+      el('div',{class:'bar-value'},[c.score.toFixed(2)+'/5']),
+    ]);
+    box.appendChild(bar);
+  });
+  panel.appendChild(box);
+}
+
+/* ============================= DASHBOARD ============================= */
+function funnelTotal(data, fieldKey, stageKey){
+  const f = data && data[fieldKey]; const arr = f && f[stageKey];
+  if(!Array.isArray(arr)) return 0;
+  return arr.reduce((a,b)=> a+(Number(b)||0), 0);
+}
+function renderDashboard(main){
+  const panel = el('div',{class:'panel panel-wide'});
+  panel.appendChild(el('div',{class:'eyebrow'},['📊 Overview']));
+  panel.appendChild(el('h2',{},['LC '+STATE.lc+' — term at a glance']));
+
+  const exch = [['oGV','goal_ogv'],['oGTa','goal_ogta'],['oGTe','goal_ogte'],['iGV','goal_igv'],['iGTa','goal_igta'],['iGTe','goal_igte']];
+  const tiles = el('div',{class:'tiles'});
+  let totalApd=0, totalRea=0;
+  exch.forEach(([label,id])=>{
+    const data = sectionData(id);
+    const apd = funnelTotal(data,'funnel','approvals') || Number(data.goalApd)||0;
+    const rea = funnelTotal(data,'funnel','realised') || 0;
+    totalApd += apd; totalRea += rea;
+    tiles.appendChild(statTile(label, apd? (apd+' APD'):'—', rea? (rea+' REA'):''));
+  });
+  tiles.appendChild(statTile('Total exchange', totalApd+' APD', totalRea+' REA'));
+  const finance = sectionData('goal_finance');
+  const finRevenue = funnelTotal(finance,'revenue','total');
+  tiles.appendChild(statTile('Revenue (finance plan)', finRevenue? finRevenue.toLocaleString()+' ' : '—', ''));
+  const members = sectionData('lc_overview').members;
+  tiles.appendChild(statTile('#Members goal', members||'—',''));
+  panel.appendChild(tiles);
+
+  panel.appendChild(el('div',{class:'block-title'},['Section completion']));
+  const grid = el('div',{class:'progress-grid'});
+  MODULES.filter(m=>!m.parts).forEach(m=>{
+    const owner = m.owner;
+    const ids = m.instancing==='perRole' ? (m.roles||ROLES).map(r=>m.id+'__'+r.id) : [m.id];
+    const done = ids.filter(id=> STATE.sections.some(s=>s.module===id && s.data && Object.keys(s.data).length)).length;
+    grid.appendChild(el('a',{class:'prog-chip'+(done?' done':''), onclick:()=>openModule(m.id)},[m.emoji+' '+m.label+(ids.length>1? ' ('+done+'/'+ids.length+')': (done? ' ✓':''))]));
+  });
+  panel.appendChild(grid);
+  main.appendChild(panel);
+}
+function statTile(label, value, sub){
+  return el('div',{class:'tile'},[el('div',{class:'tile-label'},[label]), el('div',{class:'tile-value'},[String(value)]), sub? el('div',{class:'tile-sub'},[sub]) : null]);
+}
+
+/* ============================= FIELD RENDERERS ============================= */
+function renderFields(container, fields, data, onSet, readOnly){
+  fields.forEach(f=> container.appendChild(renderField(f, data, onSet, readOnly)));
+}
+function labelWrap(label, node){
+  return el('div',{class:'field'},[el('label',{},[label]), node]);
+}
+function renderField(f, data, onSet, readOnly){
+  const v = data[f.key];
+  switch(f.type){
+    case 'text': return labelWrap(f.label, textInput(v||'', nv=>onSet(f.key,nv), readOnly));
+    case 'textarea': return labelWrap(f.label, textArea(v||'', nv=>onSet(f.key,nv), readOnly));
+    case 'number': return labelWrap(f.label, numberInput(v, nv=>onSet(f.key,nv), readOnly, f.min, f.max, f.step));
+    case 'select': return labelWrap(f.label, selectInput(f.options, v||'', nv=>onSet(f.key,nv), readOnly));
+    case 'list': return listField(f, v||[], nv=>onSet(f.key,nv), readOnly);
+    case 'table': return tableField(f, v, nv=>onSet(f.key,nv), readOnly);
+    case 'funnel': return funnelField(f, v||{}, nv=>onSet(f.key,nv), readOnly);
+    case 'timeline': return timelineField(f, v||[], nv=>onSet(f.key,nv), readOnly);
+    default: return el('div',{});
+  }
+}
+function textInput(v, cb, ro){ const i = el('input',{type:'text', value:v}); i.disabled=!!ro; i.addEventListener('input', ()=>cb(i.value)); return i; }
+function textArea(v, cb, ro){ const i = el('textarea',{rows:3}); i.value=v; i.disabled=!!ro; i.addEventListener('input', ()=>cb(i.value)); return i; }
+function numberInput(v, cb, ro, min, max, step){ const i = el('input',{type:'number'}); if(min!=null)i.min=min; if(max!=null)i.max=max; if(step!=null)i.step=step; i.value=(v==null?'':v); i.disabled=!!ro; i.addEventListener('input', ()=>cb(i.value===''?null:Number(i.value))); return i; }
+function selectInput(options, v, cb, ro){ const s=el('select',{}); (options||[]).forEach(o=> s.appendChild(el('option',{value:o},[o]))); s.value=v; s.disabled=!!ro; s.addEventListener('change', ()=>cb(s.value)); return s; }
+
+function listField(f, arr, cb, ro){
+  const wrap = el('div',{class:'field'},[el('label',{},[f.label])]);
+  const box = el('div',{class:'list-box'});
+  function redraw(){
+    box.innerHTML = '';
+    arr.forEach((val,i)=>{
+      const row = el('div',{class:'list-row'});
+      row.appendChild(textInput(val, nv=>{ arr[i]=nv; cb(arr.slice()); }, ro));
+      if(!ro) row.appendChild(el('button',{class:'icon-btn', onclick:()=>{ arr.splice(i,1); cb(arr.slice()); redraw(); }},['✕']));
+      box.appendChild(row);
+    });
+    if(!ro && (!f.max || arr.length<f.max)) box.appendChild(el('button',{class:'btn-add', onclick:()=>{ arr.push(''); cb(arr.slice()); redraw(); }},['+ '+(f.addLabel||'Add')]));
+  }
+  redraw();
+  wrap.appendChild(box);
+  return wrap;
+}
+
+function tableField(f, value, cb, ro){
+  const wrap = el('div',{class:'field field-wide'},[el('label',{},[f.label])]);
+  const scroller = el('div',{class:'table-scroll'});
+  const table = el('table',{class:'edit-table'});
+  const head = el('tr',{});
+  f.columns.forEach(c=> head.appendChild(el('th',{},[c.label])));
+  if(!ro && f.addLabel) head.appendChild(el('th',{},['']));
+  table.appendChild(head);
+
+  if(f.fixedRows){
+    const obj = (value && typeof value==='object' && !Array.isArray(value)) ? value : {};
+    f.fixedRows.forEach(rowLabel=>{
+      const rk = slug(rowLabel);
+      obj[rk] = obj[rk] || {};
+      const tr = el('tr',{});
+      f.columns.forEach(c=>{
+        if(c.type==='fixed'){ tr.appendChild(el('td',{class:'fixed-cell'},[rowLabel])); return; }
+        const td = el('td',{});
+        const cellVal = obj[rk][c.key];
+        const set = nv=>{ obj[rk][c.key]=nv; cb(Object.assign({}, obj)); };
+        td.appendChild(cellInput(c, cellVal, set, ro));
+        tr.appendChild(td);
+      });
+      table.appendChild(tr);
+    });
+  } else {
+    const rows = Array.isArray(value) ? value.slice() : [];
+    function redrawBody(){
+      Array.from(table.querySelectorAll('tr[data-row]')).forEach(r=>r.remove());
+      rows.forEach((row,i)=>{
+        const tr = el('tr',{'data-row':'1'});
+        f.columns.forEach(c=>{
+          const td = el('td',{});
+          td.appendChild(cellInput(c, row[c.key], nv=>{ row[c.key]=nv; cb(rows.slice()); }, ro));
+          tr.appendChild(td);
+        });
+        if(!ro) tr.appendChild(el('td',{},[el('button',{class:'icon-btn', onclick:()=>{ rows.splice(i,1); cb(rows.slice()); redrawBody(); }},['✕'])]));
+        table.appendChild(tr);
+      });
+    }
+    redrawBody();
+    scroller.appendChild(table);
+    wrap.appendChild(scroller);
+    if(!ro) wrap.appendChild(el('button',{class:'btn-add', onclick:()=>{ rows.push({}); cb(rows.slice()); redrawBody(); }},['+ '+(f.addLabel||'Add row')]));
+    return wrap;
+  }
+  scroller.appendChild(table);
+  wrap.appendChild(scroller);
+  return wrap;
+}
+function cellInput(c, val, set, ro){
+  if(c.type==='number') return numberInput(val, set, ro);
+  if(c.type==='select') return selectInput(c.options, val||'', set, ro);
+  if(c.type==='textarea') return textArea(val||'', set, ro);
+  return textInput(val||'', set, ro);
+}
+
+function funnelField(f, value, cb, ro){
+  const wrap = el('div',{class:'field field-wide'},[el('label',{},[f.label])]);
+  const data = Object.assign({}, value);
+  const scroller = el('div',{class:'table-scroll'});
+  const table = el('table',{class:'edit-table funnel-table'});
+  const head = el('tr',{},[el('th',{},['Stage'])]);
+  f.months.forEach(m=> head.appendChild(el('th',{},[m])));
+  head.appendChild(el('th',{},['Total']));
+  table.appendChild(head);
+  const totals = {};
+  f.stages.forEach(stage=>{
+    data[stage.key] = Array.isArray(data[stage.key]) ? data[stage.key] : new Array(f.months.length).fill(null);
+    const tr = el('tr',{},[el('td',{class:'fixed-cell'},[stage.label])]);
+    f.months.forEach((m,i)=>{
+      const td = el('td',{});
+      td.appendChild(numberInput(data[stage.key][i], nv=>{ data[stage.key][i]=nv; totalCell.textContent=sumArr(data[stage.key]); cb(Object.assign({},data)); }, ro));
+      tr.appendChild(td);
+    });
+    const totalCell = el('td',{class:'total-cell'},[String(sumArr(data[stage.key]))]);
+    tr.appendChild(totalCell);
+    totals[stage.key] = sumArr(data[stage.key]);
+    table.appendChild(tr);
+  });
+  scroller.appendChild(table);
+  wrap.appendChild(scroller);
+  if(f.stages.length>1){
+    const conv = el('div',{class:'conv-row'});
+    for(let i=1;i<f.stages.length;i++){
+      const a=f.stages[i-1], b=f.stages[i];
+      const ta=sumArr(data[a.key]), tb=sumArr(data[b.key]);
+      const rate = ta? (tb/ta*100).toFixed(1)+'%' : '—';
+      conv.appendChild(el('span',{class:'conv-chip'},[a.label+' → '+b.label+': '+rate]));
+    }
+    wrap.appendChild(conv);
+  }
+  return wrap;
+}
+function sumArr(a){ return (a||[]).reduce((s,v)=> s+(Number(v)||0), 0); }
+
+function timelineField(f, rows, cb, ro){
+  const wrap = el('div',{class:'field field-wide'},[el('label',{},[f.label])]);
+  const data = Array.isArray(rows) ? rows.slice() : [];
+  const scroller = el('div',{class:'table-scroll'});
+  const table = el('table',{class:'edit-table'});
+  function redraw(){
+    table.innerHTML = '';
+    const head = el('tr',{},[el('th',{},['Row'])]);
+    f.months.forEach(m=> head.appendChild(el('th',{},[m])));
+    if(!ro) head.appendChild(el('th',{},['']));
+    table.appendChild(head);
+    data.forEach((row,ri)=>{
+      row.cells = row.cells || {};
+      const tr = el('tr',{});
+      tr.appendChild(el('td',{},[textInput(row.label||'', nv=>{ row.label=nv; cb(data.slice()); }, ro)]));
+      f.months.forEach(m=>{
+        const td = el('td',{});
+        td.appendChild(textInput(row.cells[m]||'', nv=>{ row.cells[m]=nv; cb(data.slice()); }, ro));
+        tr.appendChild(td);
+      });
+      if(!ro) tr.appendChild(el('td',{},[el('button',{class:'icon-btn', onclick:()=>{ data.splice(ri,1); cb(data.slice()); redraw(); }},['✕'])]));
+      table.appendChild(tr);
+    });
+  }
+  redraw();
+  scroller.appendChild(table);
+  wrap.appendChild(scroller);
+  if(!ro) wrap.appendChild(el('button',{class:'btn-add', onclick:()=>{ data.push({label:'',cells:{}}); cb(data.slice()); redraw(); }},['+ '+(f.addLabel||'Add row')]));
+  return wrap;
+}
+
+/* ============================= BOOT ============================= */
+window.addEventListener('DOMContentLoaded', boot);
+window.__TEST_boot = boot;
+window.__TEST_open = openModule;
+})();
