@@ -4,7 +4,7 @@
  * in this browser (per LC), which is fine for trying the tool out before the
  * backend is deployed. See backend/SETUP.md. */
 (function(){
-  const API_URL = '';
+  const API_URL = 'https://script.google.com/macros/s/AKfycbwtxG4Ot7q6QlEq2wcSr-JliOQ1R8itiKzTIyONJ8OAqMAevead6nyZM_GFg-GxGwzc/exec';
 
   const AUTH_KEY = 'lcmtAuth';
   const LOCAL_PREFIX = 'lcmtLocal::';
