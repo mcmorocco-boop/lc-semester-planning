@@ -22,6 +22,21 @@ function el(tag, attrs, kids){
   return n;
 }
 function slug(s){ return String(s).toLowerCase().replace(/[^a-z0-9]+/g,'_').replace(/^_|_$/g,''); }
+function lcSlug(lc){ return String(lc).toLowerCase().replace(/\s+/g,'-'); }
+// Logo files are optional: drop a PNG at the given path and it shows up automatically,
+// nothing to edit. Until then this silently hides the broken image — no layout break.
+function logoImg(src, alt, cls){
+  const img = el('img',{src, alt:alt||'', class:cls||'logo-img'});
+  img.addEventListener('error', ()=>{ img.style.display='none'; }, {once:true});
+  return img;
+}
+function lcLogo(lc, cls){ return logoImg('logos/lc/'+lcSlug(lc)+'.png', lc+' logo', cls); }
+const PRODUCT_CODES = ['ogv','ogta','ogte','igv','igta','igte','igt'];
+function productCodeFromId(id){
+  const m = String(id).match(/^(?:goal|strategy|jd)_(ogv|ogta|ogte|igv|igta|igte|igt)$/);
+  return m ? m[1] : null;
+}
+function productLogo(code, cls){ return logoImg('logos/products/'+code+'.png', code.toUpperCase()+' logo', cls); }
 
 /* ============================= AUTH ============================= */
 function readAuth(){ return window.SYNC.auth(); }
@@ -110,6 +125,7 @@ function renderShell(){
   const rail = el('div',{class:'rail'});
   rail.appendChild(el('div',{class:'brand'},[el('img',{src:'mc-logo.jpg',alt:''}), el('div',{},[el('div',{class:'name'},['LC Semester Planning']), el('div',{class:'sub'},['AIESEC in Morocco'])])]));
   rail.appendChild(el('div',{class:'role-pill'},[
+    lcLogo(STATE.lc, 'lc-logo-badge'),
     el('span',{},[(STATE.kind==='mc'?'MC · ':'LC ')+STATE.lc+' · '+ROLE_LABEL[STATE.role]]),
     el('button',{onclick:()=>{ window.SYNC.clearAuth(); boot(); }},['switch']),
   ]));
@@ -125,12 +141,12 @@ function buildNav(){
   nav.appendChild(navLink('overview_dash', '📊', 'LC Dashboard'));
   GROUPS.forEach(g=>{
     nav.appendChild(el('div',{class:'nav-group'},[g.label]));
-    const mods = MODULES.filter(m=>m.group===g.id);
-    if(g.id==='strategy'){
-      LCVP_ROLES.forEach(role=>{
-        nav.appendChild(el('div',{class:'nav-subgroup'},[role.label]));
-        nav.appendChild(navLink('strategy_'+role.id, '🧭', 'Strategy'));
-        nav.appendChild(navLink('jd_'+role.id, '📝', 'JD'));
+    const mods = MODULES.filter(m=>m.day===g.day);
+    if(g.day===2){
+      const pillars = PILLAR_ORDER.filter(p=> mods.some(m=>m.pillar===p));
+      pillars.forEach(p=>{
+        nav.appendChild(el('div',{class:'nav-subgroup'},[PILLAR_LABEL[p]||p]));
+        mods.filter(m=>m.pillar===p).forEach(m=> nav.appendChild(navLink(m.id, m.emoji, m.label)));
       });
     } else {
       mods.forEach(m=> nav.appendChild(navLink(m.id, m.emoji, m.label)));
@@ -195,8 +211,15 @@ function saveSection(storageId, data){
 /* ============================= MODULE PAGE ============================= */
 function renderModulePage(main, mod){
   const panel = el('div',{class:'panel'});
-  panel.appendChild(el('div',{class:'eyebrow'},[mod.emoji+' '+(mod.group==='goals'?'Individual Goal Setting':mod.group==='context'?'General Context':mod.group==='strategy'?'LCVP Strategy & JD':'Communication')]));
-  panel.appendChild(el('h2',{},[mod.label]));
+  const eyebrowText = mod.day===1 ? 'Day 1 — Identity, Vision & Direction'
+    : mod.day===3 ? 'Day 3 — Culture, Routines & Timeline'
+    : 'Day 2 — '+(PILLAR_LABEL[mod.pillar]||mod.pillar);
+  panel.appendChild(el('div',{class:'eyebrow'},[mod.emoji+' '+eyebrowText]));
+  const pcode = productCodeFromId(mod.id);
+  panel.appendChild(el('div',{class:'title-row'},[
+    el('h2',{},[mod.label]),
+    pcode ? productLogo(pcode, 'product-logo') : null,
+  ]));
   if(mod.intro) panel.appendChild(el('p',{class:'intro'},[mod.intro]));
   if(mod.optional) panel.appendChild(el('p',{class:'intro'},['Optional section.']));
 

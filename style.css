@@ -68,8 +68,12 @@ a{color:inherit; cursor:pointer;}
 .step .emoji{font-size:13px;}
 
 main{flex:1; min-width:0; display:flex; justify-content:center; padding:48px 28px 100px;}
-.panel{width:100%; max-width:760px;}
-.panel-wide{max-width:980px;}
+.panel{width:100%; max-width:920px;}
+.panel-wide{max-width:1240px;}
+.title-row{display:flex; align-items:center; gap:12px; margin-bottom:6px;}
+.title-row h2{margin-bottom:0;}
+.product-logo{width:34px; height:34px; border-radius:8px; object-fit:contain; background:var(--ink-1); border:1px solid rgba(255,255,255,0.08); padding:3px;}
+.lc-logo-badge{width:22px; height:22px; border-radius:50%; object-fit:cover; flex:none;}
 .eyebrow{font-size:12px; font-weight:700; color:var(--red-bright); margin-bottom:8px;}
 h2{font-size:25px; font-weight:800; margin-bottom:18px; line-height:1.25;}
 .intro{font-size:13px; color:var(--paper-dim); line-height:1.6; margin-bottom:18px;}
@@ -92,13 +96,19 @@ h2{font-size:25px; font-weight:800; margin-bottom:18px; line-height:1.25;}
 .icon-btn{background:var(--ink-2); border:1px solid rgba(255,255,255,0.1); color:var(--red-bright); border-radius:8px; width:32px; height:32px; flex:none;}
 .btn-add{margin-top:8px; background:none; border:1.5px dashed rgba(255,60,60,0.3); color:var(--red-bright); font-weight:700; font-size:12.5px; padding:9px 14px; border-radius:10px; align-self:flex-start;}
 
-.table-scroll{overflow-x:auto; border-radius:12px; border:1px solid rgba(255,255,255,0.08);}
-table.edit-table{border-collapse:collapse; width:100%; font-size:12.5px;}
-table.edit-table th{background:var(--ink-1); color:var(--paper-dim); font-weight:700; padding:9px 8px; text-align:left; white-space:nowrap; position:sticky; top:0;}
-table.edit-table td{padding:5px 6px; border-top:1px solid rgba(255,255,255,0.06); min-width:90px;}
-table.edit-table td.fixed-cell{font-weight:700; color:#fff; white-space:nowrap; min-width:120px;}
-table.edit-table td.total-cell{font-weight:800; color:var(--good); text-align:right; min-width:60px;}
-table.edit-table input,table.edit-table select,table.edit-table textarea{width:100%; padding:6px 7px; border-radius:7px; background:var(--ink-2); border:1px solid rgba(255,255,255,0.1); color:#fff; font-size:12px;}
+.table-scroll{overflow-x:auto; border-radius:10px; border:1px solid rgba(255,255,255,0.1); max-height:560px; overflow-y:auto;}
+table.edit-table{border-collapse:separate; border-spacing:0; width:100%; font-size:12.5px;}
+table.edit-table th{background:var(--ink-1); color:var(--paper-dim); font-weight:700; padding:8px 7px; text-align:left; white-space:nowrap; position:sticky; top:0; z-index:2; border-bottom:1px solid rgba(255,255,255,0.12);}
+table.edit-table td{padding:3px 5px; border-top:1px solid rgba(255,255,255,0.055); min-width:84px; border-right:1px solid rgba(255,255,255,0.045);}
+table.edit-table tr:nth-child(even) td{background:rgba(255,255,255,0.015);}
+table.edit-table tr:hover td{background:rgba(255,45,45,0.045);}
+table.edit-table td.fixed-cell{font-weight:700; color:#fff; white-space:nowrap; min-width:132px; position:sticky; left:0; z-index:1; background:var(--ink-0); box-shadow:1px 0 0 rgba(255,255,255,0.08);}
+table.edit-table tr:nth-child(even) td.fixed-cell{background:var(--ink-1);}
+table.edit-table th:first-child{position:sticky; left:0; z-index:3;}
+table.edit-table td.total-cell{font-weight:800; color:var(--good); text-align:right; min-width:58px;}
+table.edit-table input,table.edit-table select,table.edit-table textarea{width:100%; padding:4px 6px; border-radius:5px; background:transparent; border:1px solid transparent; color:#fff; font-size:12px;}
+table.edit-table input:hover,table.edit-table select:hover,table.edit-table textarea:hover{border-color:rgba(255,255,255,0.12);}
+table.edit-table input:focus,table.edit-table select:focus,table.edit-table textarea:focus{border-color:var(--red-line); background:var(--ink-2);}
 .conv-row{display:flex; flex-wrap:wrap; gap:8px; margin-top:10px;}
 .conv-chip{font-size:11px; font-weight:700; color:var(--paper-dim); background:var(--ink-1); border:1px solid rgba(255,255,255,0.08); padding:6px 10px; border-radius:999px;}
 

@@ -280,15 +280,40 @@ LCVP_ROLES.forEach(role=>{
   ]});
 });
 
+// ---- NLC day / pillar mapping ----
+// Day 1 (LCP-led): identity, vision, direction, name.
+// Day 2 (MCVP/FACI-led, per function pillar): numericals + strategies.
+// Day 3: culture, routines, LC timeline.
+const DAY1_IDS = new Set(['eb_identity','lc_battles','our_success','lc_dream_state','operations_focus']);
+const DAY3_IDS = new Set(['routines','team_synergies','lc_timeline','eb_activities','lc_overview']);
+const PILLAR_BY_OWNER = {
+  ogv:'oGX', ogta:'oGX', ogte:'oGX',
+  igv:'iCX', igt:'iCX',
+  mkt:'MKT',
+  tmim:'TM',
+  fl:'FnL',
+  bdewa:'BD', pdpm:'BD',
+  lcp:'LCP',
+};
+const PILLAR_LABEL = {
+  oGX:'oGX — Outgoing Exchange', iCX:'iCX — Incoming Exchange', MKT:'Marketing',
+  TM:'Talent Management', FnL:'Finance & Legal', BD:'Business Development', LCP:'LCP', General:'General',
+};
+const PILLAR_ORDER = ['oGX','iCX','MKT','TM','FnL','BD','LCP','General'];
+MODULES.forEach(m=>{
+  if(DAY1_IDS.has(m.id)) m.day = 1;
+  else if(DAY3_IDS.has(m.id)) m.day = 3;
+  else { m.day = 2; m.pillar = PILLAR_BY_OWNER[m.owner] || 'General'; }
+});
+
 const GROUPS = [
-  {id:'context', label:'General Context'},
-  {id:'goals', label:'Individual Goal Setting'},
-  {id:'strategy', label:'LCVP Strategies & JDs'},
-  {id:'comms', label:'Communication'},
+  {id:'day1', label:'Day 1 — Identity, Vision & Direction', day:1},
+  {id:'day2', label:'Day 2 — Numerical Goals & Strategies', day:2},
+  {id:'day3', label:'Day 3 — Culture, Routines & Timeline', day:3},
 ];
 
 function moduleById(id){ return MODULES.find(m=>m.id===id); }
 
 // Exposed for devtools/debugging convenience (not required for app.js, which
 // reads these as plain top-level identifiers in the same script scope).
-if(typeof window!=='undefined') Object.assign(window, {ROLES, LCVP_ROLES, ROLE_LABEL, MONTHS_12, MODULES, GROUPS, moduleById});
+if(typeof window!=='undefined') Object.assign(window, {ROLES, LCVP_ROLES, ROLE_LABEL, MONTHS_12, MODULES, GROUPS, moduleById, PILLAR_LABEL, PILLAR_ORDER});
