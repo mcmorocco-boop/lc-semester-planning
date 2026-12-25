@@ -30,10 +30,21 @@ function logoImg(src, alt, cls){
   img.addEventListener('error', ()=>{ img.style.display='none'; }, {once:true});
   return img;
 }
-function lcLogo(lc, cls){ return logoImg('logos/lc/'+lcSlug(lc)+'.png', lc+' logo', cls); }
-const PRODUCT_CODES = ['ogv','ogta','ogte','igv','igta','igte','igt'];
+function lcLogo(lc, cls){
+  const base = 'logos/lc/'+lcSlug(lc);
+  const exts = ['.png','.jpg','.jpeg'];
+  const img = el('img',{src:base+exts[0], alt:lc+' logo', class:cls||'logo-img'});
+  let i = 0;
+  img.addEventListener('error', function retry(){
+    i++;
+    if(i < exts.length) img.src = base+exts[i];
+    else img.style.display = 'none';
+  });
+  return img;
+}
+const PRODUCT_CODES = ['ogv','ogta','ogte','igv','igta','igte'];
 function productCodeFromId(id){
-  const m = String(id).match(/^(?:goal|strategy|jd)_(ogv|ogta|ogte|igv|igta|igte|igt)$/);
+  const m = String(id).match(/^(?:goal|strategy|jd)_(ogv|ogta|ogte|igv|igta|igte)$/);
   return m ? m[1] : null;
 }
 function productLogo(code, cls){ return logoImg('logos/products/'+code+'.png', code.toUpperCase()+' logo', cls); }

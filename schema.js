@@ -10,15 +10,13 @@ const ROLES = [
   {id:'ogv',    label:'LCVP oGV'},
   {id:'ogta',   label:'LCVP oGTa'},
   {id:'ogte',   label:'LCVP oGTe'},
-  {id:'igv',    label:'LCVP iGV'},
-  {id:'igt',    label:'LCVP iGT'},
+  {id:'icx',    label:'LCVP iCX'},
   {id:'mkt',    label:'LCVP MKT'},
   {id:'fl',     label:'LCVP F&L'},
   {id:'bdewa',  label:'LCVP BD&EwA'},
   {id:'tmim',   label:'LCVP TM&IM'},
-  {id:'pdpm',   label:'LCVP PD&PM'},
 ];
-const LCVP_ROLES = ROLES.filter(r=>r.id!=='lcp'); // the 10 seats that get a Strategy + JD page
+const LCVP_ROLES = ROLES.filter(r=>r.id!=='lcp'); // the 8 seats that get a Strategy + JD page
 const ROLE_LABEL = Object.fromEntries(ROLES.map(r=>[r.id,r.label]));
 
 const MONTHS_12 = ['Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec','Jan'];
@@ -130,9 +128,9 @@ const MODULES = [
   exchangeGoalModule('goal_ogv','oGV Numerical Goal Setting','ogv'),
   exchangeGoalModule('goal_ogta','oGTa Numerical Goal Setting','ogta'),
   exchangeGoalModule('goal_ogte','oGTe Numerical Goal Setting','ogte'),
-  exchangeGoalModule('goal_igv','iGV Numerical Goal Setting','igv'),
-  exchangeGoalModule('goal_igta','iGTa Numerical Goal Setting','igt'),
-  exchangeGoalModule('goal_igte','iGTe Numerical Goal Setting','igt'),
+  exchangeGoalModule('goal_igv','iGV Numerical Goal Setting','icx'),
+  exchangeGoalModule('goal_igta','iGTa Numerical Goal Setting','icx'),
+  exchangeGoalModule('goal_igte','iGTe Numerical Goal Setting','icx'),
 
   {id:'goal_mkt', label:'MKT Numerical Goal Setting', emoji:'🎯', group:'goals', owner:'mkt', fields:[
     {key:'suByNature', label:'SU (sign-up) planning by nature', type:'funnel', months:MONTHS_12,
@@ -287,19 +285,20 @@ LCVP_ROLES.forEach(role=>{
 const DAY1_IDS = new Set(['eb_identity','lc_battles','our_success','lc_dream_state','operations_focus']);
 const DAY3_IDS = new Set(['routines','team_synergies','lc_timeline','eb_activities','lc_overview']);
 const PILLAR_BY_OWNER = {
-  ogv:'oGX', ogta:'oGX', ogte:'oGX',
-  igv:'iCX', igt:'iCX',
+  ogv:'oGV', ogta:'oGTa', ogte:'oGTe',
+  icx:'iCX',
   mkt:'MKT',
   tmim:'TM',
   fl:'FnL',
-  bdewa:'BD', pdpm:'BD',
+  bdewa:'BD&EwA',
   lcp:'LCP',
 };
 const PILLAR_LABEL = {
-  oGX:'oGX — Outgoing Exchange', iCX:'iCX — Incoming Exchange', MKT:'Marketing',
-  TM:'Talent Management', FnL:'Finance & Legal', BD:'Business Development', LCP:'LCP', General:'General',
+  oGV:'oGV — Outgoing GV', oGTa:'oGTa — Outgoing GTa', oGTe:'oGTe — Outgoing GTe',
+  iCX:'iCX — Incoming Exchange', MKT:'Marketing', TM:'Talent Management', FnL:'Finance & Legal',
+  'BD&EwA':'Business Development & EwA', LCP:'LCP', General:'General',
 };
-const PILLAR_ORDER = ['oGX','iCX','MKT','TM','FnL','BD','LCP','General'];
+const PILLAR_ORDER = ['oGV','oGTa','oGTe','MKT','TM','FnL','iCX','BD&EwA','LCP','General'];
 MODULES.forEach(m=>{
   if(DAY1_IDS.has(m.id)) m.day = 1;
   else if(DAY3_IDS.has(m.id)) m.day = 3;
