@@ -313,6 +313,60 @@ const GROUPS = [
 
 function moduleById(id){ return MODULES.find(m=>m.id===id); }
 
+// ---- National Direction 26.27 reference ----
+// Shown as read-only context at the top of each Day 2 pillar page, so the
+// LCVP sets local numbers/strategies against what the MC has already asked
+// of that function this term. Paraphrased from the national-direction deck,
+// not reproduced verbatim.
+const NATIONAL_DIRECTION = {
+  bhag: '1,500 exchanges nationally this term — "One Morocco. One Movement. One Comeback."',
+  priorities: [
+    'Grow the Movement — stronger recruitment, onboarding and retention, targeting 300 people who can contribute',
+    'Build Intentional Journeys — every membership experience designed around learning outcomes, competencies and measurable change',
+    'Scale Exchange — every LC run as a focused, productive, connected, data-driven exchange engine',
+    'Reposition AIESEC — rebuild visibility and trust with universities, partners, media and communities',
+    'Build to Last — financial responsibility, governance, legalities and systems that survive the term',
+  ],
+  byPillar: {
+    oGV: {
+      metrics: ['#APDs', '%CR App→Acc', '%Growth in APDs'],
+      focus: ['Re-sell the product: tailor the value proposition per product/SDG/LC/EP rather than one pitch for everyone', 'IR building and management; hit the IR goal set for the LC', 'EP management process and tracking'],
+    },
+    oGTa: {
+      metrics: ['#APDs', '%CR App→Acc', '%Growth in APDs'],
+      focus: ['Persona and market understanding (SnD)', 'Invest in CV understanding, CV pools and CV enhancement', 'IR building and management', 'EP management process and tracking'],
+    },
+    oGTe: {
+      metrics: ['#APDs', '%CR App→Acc', '%Growth in APDs'],
+      focus: ['Persona and market understanding (SnD)', 'Invest in CV understanding, CV pools and CV enhancement', 'IR building and management', 'EP management process and tracking'],
+    },
+    iCX: {
+      metrics: ['#APDs', '%CR App→Acc', '#APP', '#Partners'],
+      focus: ['Market research and UR penetration and branding, locally', 'Both quality and quantity of SUs — track and analyse online vs offline SUs', 'IR diversification', 'Opens and partners, with clear expectations set for each partner', 'Matching-process optimisation; iCX synergy, especially for CXP'],
+    },
+    MKT: {
+      metrics: ['#SU', '#UR Partners', '%CR SU→App (per product)'],
+      focus: ['Persona understanding and market penetration per product', 'Digital and offline branding across all channels, including physical presence in universities', 'Good market research — UR plus the people responsible at each (BDE, club presidents, etc.)', 'MoGX synergy with oGX: shared targets, weekly alignment, a shared funnel from SU to APD (see MoGX session)'],
+    },
+    TM: {
+      metrics: ['%MX standards', '#IXP APDs', '#ADV (advancements)', '%RR (retention rate)'],
+      focus: ['Productivity = #APDs / #HR — more performance for fewer members, not headcount for its own sake', 'Practical JDs and regular routines for every member', 'A clear accountability system that is actually followed', 'RnR systems that turn cost into results and membership investment', 'LCM synergy with MKT for content and capacity'],
+    },
+    'BD&EwA': {
+      metrics: ['Partnership revenue/investment secured', 'EwA events delivered'],
+      focus: ['Build the finance/BD culture and visibility inside the LC', 'Balance quick-return investments against longer-term ones that boost exchange'],
+    },
+    FnL: {
+      metrics: ['$Revenue', '$Investments', 'CorePerformance = Revenue from operations / Total revenue'],
+      focus: ['Finance exists to fund LC performance and membership development, not just to balance books', 'Plan vs. Achieved tracking for the whole LC (APDs, RR execution, SU per product, ROI per investment)', 'Invest to push oGX/iCX branding and experiences, TM development, and MKT visibility'],
+    },
+    LCP: {
+      metrics: ['Overall LC contribution to the 1,500', 'Capacity/system/culture left behind for the next LCP'],
+      focus: ['Every LCP answers 3 questions this term: what is our contribution to 1.5K, what number are we responsible for, and what are we building (capacity, system or culture) that outlasts this term'],
+    },
+  },
+};
+
 // Exposed for devtools/debugging convenience (not required for app.js, which
 // reads these as plain top-level identifiers in the same script scope).
-if(typeof window!=='undefined') Object.assign(window, {ROLES, LCVP_ROLES, ROLE_LABEL, MONTHS_12, MODULES, GROUPS, moduleById, PILLAR_LABEL, PILLAR_ORDER});
+if(typeof window!=='undefined') Object.assign(window, {ROLES, LCVP_ROLES, ROLE_LABEL, MONTHS_12, MODULES, GROUPS, moduleById, PILLAR_LABEL, PILLAR_ORDER, NATIONAL_DIRECTION});

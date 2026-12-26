@@ -233,6 +233,7 @@ function renderModulePage(main, mod){
   ]));
   if(mod.intro) panel.appendChild(el('p',{class:'intro'},[mod.intro]));
   if(mod.optional) panel.appendChild(el('p',{class:'intro'},['Optional section.']));
+  if(mod.day===2 && NATIONAL_DIRECTION.byPillar[mod.pillar]) panel.appendChild(nationalDirectionBox(mod.pillar));
 
   const parts = mod.parts || [Object.assign({id:'main', owner:mod.owner, instancing:mod.instancing, roles:mod.roles, fields:mod.fields, label:null}, {})];
   parts.forEach(part=>{
@@ -240,6 +241,21 @@ function renderModulePage(main, mod){
     renderPart(panel, mod.id, part);
   });
   main.appendChild(panel);
+}
+
+function nationalDirectionBox(pillar){
+  const nd = NATIONAL_DIRECTION.byPillar[pillar];
+  const details = el('details',{class:'nd-ref'});
+  details.appendChild(el('summary',{},['📍 National Direction 26.27 — what the MC is asking of '+pillar]));
+  const body = el('div',{class:'nd-ref-body'});
+  body.appendChild(el('div',{class:'nd-ref-metrics'},[
+    el('span',{class:'nd-ref-label'},['Focus metrics: ']),
+    nd.metrics.join(' · '),
+  ]));
+  const list = el('ul',{class:'nd-ref-list'},nd.focus.map(f=>el('li',{},[f])));
+  body.appendChild(list);
+  details.appendChild(body);
+  return details;
 }
 
 function canEditPart(part){
