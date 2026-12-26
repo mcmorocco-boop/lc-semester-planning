@@ -262,19 +262,89 @@ const MODULES = [
   ]},
 ];
 
+// ---- JD reference content (user-supplied, verbatim per role) ----
+// Shown read-only on each role's JD page. An item is either a plain string
+// (one bullet) or {group, items} (a labelled sub-section of bullets).
+const JD_REFERENCE = {
+  ogv: [
+    'IR management and tracking', 'Matching process and tracking', 'CXP management and tracking',
+    'Strategic thinking', 'Data analysis and tracking', 'Funnel management', 'Department management',
+    'Synergies management', 'Representing', 'Process enhancement and tracking',
+  ],
+  ogta: [
+    'IR management and tracking', 'CXP management and tracking', 'Product management and evaluation',
+    'Strategy making and tracking', 'Data analysis', 'SnD aligning and matching', 'Funnel boosting',
+    'Department management', 'Synergies making', 'Representing',
+  ],
+  ogte: [
+    'IR management and tracking', 'CXP management and tracking', 'Product management and evaluation',
+    'Strategy making and tracking', 'Data analysis', 'SnD aligning and matching', 'Funnel boosting',
+    'Department management', 'Synergies making', 'Representing',
+  ],
+  icx: [
+    'Sales process tracking & management', 'Matching process management & tracking', 'CXP management & tracking',
+    'IR management', 'Key area process standardization', 'Department management', 'Synergies management',
+  ],
+  mkt: [
+    "Develop strategic marketing plans that align with the LC's overall objectives, focused on awareness and lead generation",
+    'Coordinate with the national MC to align local marketing strategies with national campaigns and initiatives',
+    "Ensure brand consistency — AIESEC's guidelines applied across all communication and marketing materials",
+    'UR management: develop university partnerships to enhance marketing, in synergy with BD',
+    'Oversee content strategy — engaging, impactful content (blogs, videos, posts) that supports marketing objectives',
+    'Lead the marketing team: manage, mentor and develop middle managers and members',
+    'Oversee digital marketing across social, email and content, to maintain the LC\'s online presence',
+    'Data analysis: track and analyze marketing KPIs (traffic, leads, engagement) to make data-driven decisions',
+    'Event promotion: collaborate with OC teams to market events and maximize turnout',
+    'Team development: identify growth opportunities for team members and delegate to empower them',
+  ],
+  tmim: [
+    'Design the local incentive system', 'Track and analyze the membership-experience funnel',
+    'Map local experiences and set the timeline', 'Develop strategies to enhance the pipeline across all key areas',
+    'Build and attract the local member persona', 'Implement the Talent Management Process and create its outputs',
+    'Align the national education cycle to local needs and capacity', 'Evaluate membership capacity and development',
+    'Track membership performance and assess productivity',
+  ],
+  fl: [
+    {group:'Planning & analysis', items:['Financial forecasting and budgeting', 'Analyzing financial data', 'Investment-plan preparation']},
+    {group:'Budget management', items:['Creating and managing the annual budget', 'Tracking budget execution', 'Adjusting the budget based on financial performance and changes']},
+    {group:'Reporting', items:['Preparing monthly, quarterly and annual financial reports to the EB, LC and MC']},
+    {group:'Accounting & bookkeeping', items:['Daily transaction record-keeping', 'Tracking opening and closing balances']},
+    {group:'Cash flow management', items:['Managing and monitoring cash flow']},
+    {group:'Proofs gathering', items:['Weekly proofs and contracts gathering']},
+    {group:'Investment management', items:['Evaluating potential investment opportunities', 'Managing investments and tracking ROI']},
+    {group:'External stakeholders management', items:['Managing relationships with banks, investors and other institutions']},
+    {group:'Auditing', items:['Staying in touch with the accountant and auditor', 'Weekly synergy meeting']},
+  ],
+  bdewa: [
+    {group:'Position summary', items:["Minimize effort and maximize the LC's impact by building strategic partnerships, securing resources, and strengthening relationships with external stakeholders — aligned with the LC's and the entity's vision"]},
+    {group:'Strategic planning', items:["Develop and implement the LC's BD&EwA strategy aligned with national and global priorities"]},
+  ],
+};
+
+// MoGX — the oGX (oGV/oGTa/oGTe) ↔ MKT alignment session. Shared by all four
+// seats rather than owned by one; see canEditPart's 'mogx' special case in app.js.
+MODULES.push({id:'mogx_synergy', label:'MoGX Synergy — oGX × MKT', emoji:'🔗', group:'strategy', owner:'mogx',
+  intro:'Joint session: oGV, oGTa, oGTe and MKT plan together how attraction (MKT) and conversion (oGX) stay aligned this term — shared targets, a shared SU→APD funnel, and a weekly synergy meeting.',
+  fields:[
+    {key:'cadence', label:'Synergy meeting cadence this term', type:'list', addLabel:'Add a recurring meeting (who, how often)'},
+    {key:'sharedCheckpoints', label:'Shared funnel checkpoints to review together (SU → contact → allocation → APD)', type:'list', addLabel:'Add a checkpoint'},
+    {key:'focusPlan', label:'Joint focuses → KPIs → Tactics', type:'focusplan', addLabel:'Add joint focus'},
+  ]});
+
 // Generate the 10 per-LCVP Strategy and JD pages.
 LCVP_ROLES.forEach(role=>{
-  MODULES.push({id:'strategy_'+role.id, label:'LCVP '+role.label.replace('LCVP ','')+' | Strategy', emoji:'🧭', group:'strategy', owner:role.id, fields:[
-    {key:'positiveInferences', label:'Main positive inferences (previous strategies)', type:'textarea'},
-    {key:'negativeInferences', label:'Main negative inferences (previous strategies)', type:'textarea'},
-    {key:'changes', label:'Main changes to make this term', type:'list', addLabel:'Add a change'},
-    {key:'strategies', label:'Strategies', type:'table', addLabel:'Add strategy',
-      columns:[{key:'name',label:'Strategy name',type:'text'},{key:'objective',label:'Objective',type:'text'},{key:'metric',label:'Metric',type:'text'}]},
-    {key:'activities', label:'Tactics / activities', type:'table', addLabel:'Add activity',
-      columns:[{key:'strategy',label:'Strategy',type:'text'},{key:'activity',label:'Tactic / activity',type:'text'},{key:'pic',label:'PIC',type:'text'},{key:'ddl',label:'DDL',type:'text'},{key:'kpi',label:'KPI',type:'text'}]},
+  MODULES.push({id:'strategy_'+role.id, label:'LCVP '+role.label.replace('LCVP ','')+' | Strategy', emoji:'🧭', group:'strategy', owner:role.id,
+    intro:'Scaling-Up style: pick your focuses for the term, name the KPI(s) each one lives or dies by, then set exactly 3 tactics per KPI with a deadline.',
+    fields:[
+      {key:'positiveInferences', label:'Main positive inferences (previous strategies)', type:'textarea'},
+      {key:'negativeInferences', label:'Main negative inferences (previous strategies)', type:'textarea'},
+      {key:'changes', label:'Main changes to make this term', type:'list', addLabel:'Add a change'},
+      {key:'focusPlan', label:'Focuses → KPIs → Tactics', type:'focusplan', addLabel:'Add focus'},
   ]});
-  MODULES.push({id:'jd_'+role.id, label:'LCVP '+role.label.replace('LCVP ','')+' | JD', emoji:'📝', group:'strategy', owner:role.id, fields:[
-    {key:'timeline', label:'Individual JD — strategy activities across the term', type:'timeline', months:MONTHS_12, addLabel:'Add activity'},
+  MODULES.push({id:'jd_'+role.id, label:'LCVP '+role.label.replace('LCVP ','')+' | JD', emoji:'📝', group:'strategy', owner:role.id,
+    refList: JD_REFERENCE[role.id], refTitle:'Job description — what this seat owns',
+    fields:[
+      {key:'timeline', label:'Individual JD — strategy activities across the term', type:'timeline', months:MONTHS_12, addLabel:'Add activity'},
   ]});
 });
 
@@ -288,6 +358,7 @@ const PILLAR_BY_OWNER = {
   ogv:'oGV', ogta:'oGTa', ogte:'oGTe',
   icx:'iCX',
   mkt:'MKT',
+  mogx:'MoGX',
   tmim:'TM',
   fl:'FnL',
   bdewa:'BD&EwA',
@@ -295,10 +366,10 @@ const PILLAR_BY_OWNER = {
 };
 const PILLAR_LABEL = {
   oGV:'oGV — Outgoing GV', oGTa:'oGTa — Outgoing GTa', oGTe:'oGTe — Outgoing GTe',
-  iCX:'iCX — Incoming Exchange', MKT:'Marketing', TM:'Talent Management', FnL:'Finance & Legal',
+  iCX:'iCX — Incoming Exchange', MKT:'Marketing', MoGX:'MoGX — oGX × MKT synergy', TM:'Talent Management', FnL:'Finance & Legal',
   'BD&EwA':'Business Development & EwA', LCP:'LCP', General:'General',
 };
-const PILLAR_ORDER = ['oGV','oGTa','oGTe','MKT','TM','FnL','iCX','BD&EwA','LCP','General'];
+const PILLAR_ORDER = ['oGV','oGTa','oGTe','MKT','MoGX','TM','FnL','iCX','BD&EwA','LCP','General'];
 MODULES.forEach(m=>{
   if(DAY1_IDS.has(m.id)) m.day = 1;
   else if(DAY3_IDS.has(m.id)) m.day = 3;

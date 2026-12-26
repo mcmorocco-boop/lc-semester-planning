@@ -234,6 +234,7 @@ function renderModulePage(main, mod){
   if(mod.intro) panel.appendChild(el('p',{class:'intro'},[mod.intro]));
   if(mod.optional) panel.appendChild(el('p',{class:'intro'},['Optional section.']));
   if(mod.day===2 && NATIONAL_DIRECTION.byPillar[mod.pillar]) panel.appendChild(nationalDirectionBox(mod.pillar));
+  if(mod.refList) panel.appendChild(jdReferenceBox(mod.refTitle||'Reference', mod.refList));
 
   const parts = mod.parts || [Object.assign({id:'main', owner:mod.owner, instancing:mod.instancing, roles:mod.roles, fields:mod.fields, label:null}, {})];
   parts.forEach(part=>{
@@ -258,9 +259,29 @@ function nationalDirectionBox(pillar){
   return details;
 }
 
+function jdReferenceBox(title, refList){
+  const details = el('details',{class:'nd-ref jd-ref'});
+  details.appendChild(el('summary',{},['📝 '+title]));
+  const body = el('div',{class:'nd-ref-body'});
+  refList.forEach(item=>{
+    if(typeof item==='string'){
+      body.appendChild(el('ul',{class:'nd-ref-list'},[el('li',{},[item])]));
+    } else {
+      body.appendChild(el('div',{class:'jd-ref-group'},[item.group]));
+      body.appendChild(el('ul',{class:'nd-ref-list'}, item.items.map(t=>el('li',{},[t]))));
+    }
+  });
+  details.appendChild(body);
+  return details;
+}
+
+// MoGX is the one Day-2 session shared between the oGX seats (oGV/oGTa/oGTe)
+// and MKT, so it needs a wider edit check than the single-owner default.
+const MOGX_ROLES = ['ogv','ogta','ogte','mkt'];
 function canEditPart(part){
   if(STATE.kind==='mc') return false;
   if(part.instancing==='perRole') return true; // everyone edits their own row
+  if(part.owner==='mogx') return MOGX_ROLES.includes(STATE.role);
   return part.owner==='any' || part.owner===STATE.role;
 }
 
@@ -281,7 +302,7 @@ function renderPart(panel, modId, part){
   const data = sectionData(storageId);
   const editable = canEditPart(part);
   if(!editable){
-    const ownerLabel = part.owner==='any' ? 'any EB member' : ROLE_LABEL[part.owner];
+    const ownerLabel = part.owner==='any' ? 'any EB member' : part.owner==='mogx' ? 'oGV, oGTa, oGTe or MKT' : ROLE_LABEL[part.owner];
     panel.appendChild(el('p',{class:'view-note'},['View only — edited by '+ownerLabel+'.']));
   }
   renderFields(panel, part.fields, data, (k,v)=>{ data[k]=v; if(editable) saveSection(storageId, data); }, !editable);
@@ -502,10 +523,12 @@ function renderField(f, data, onSet, readOnly){
     case 'table': return tableField(f, v, nv=>onSet(f.key,nv), readOnly);
     case 'funnel': return funnelField(f, v||{}, nv=>onSet(f.key,nv), readOnly);
     case 'timeline': return timelineField(f, v||[], nv=>onSet(f.key,nv), readOnly);
+    case 'focusplan': return focusPlanField(f, v||[], nv=>onSet(f.key,nv), readOnly);
     default: return el('div',{});
   }
 }
 function textInput(v, cb, ro){ const i = el('input',{type:'text', value:v}); i.disabled=!!ro; i.addEventListener('input', ()=>cb(i.value)); return i; }
+function miniInput(v, placeholder, cb, ro){ const i = el('input',{type:'text', value:v||'', placeholder:placeholder||''}); i.disabled=!!ro; i.addEventListener('input', ()=>cb(i.value)); return i; }
 function textArea(v, cb, ro){ const i = el('textarea',{rows:3}); i.value=v; i.disabled=!!ro; i.addEventListener('input', ()=>cb(i.value)); return i; }
 function numberInput(v, cb, ro, min, max, step){ const i = el('input',{type:'number'}); if(min!=null)i.min=min; if(max!=null)i.max=max; if(step!=null)i.step=step; i.value=(v==null?'':v); i.disabled=!!ro; i.addEventListener('input', ()=>cb(i.value===''?null:Number(i.value))); return i; }
 function selectInput(options, v, cb, ro){ const s=el('select',{}); (options||[]).forEach(o=> s.appendChild(el('option',{value:o},[o]))); s.value=v; s.disabled=!!ro; s.addEventListener('change', ()=>cb(s.value)); return s; }
@@ -652,6 +675,69 @@ function timelineField(f, rows, cb, ro){
   scroller.appendChild(table);
   wrap.appendChild(scroller);
   if(!ro) wrap.appendChild(el('button',{class:'btn-add', onclick:()=>{ data.push({label:'',cells:{}}); cb(data.slice()); redraw(); }},['+ '+(f.addLabel||'Add row')]));
+  return wrap;
+}
+
+/* Scaling-Up-style strategy setting: Focus -> KPI(s) -> exactly 3 timed tactics each.
+ * Kept deliberately shallow (no free-text linking between tables) so a focus's
+ * KPIs and tactics stay attached to it instead of drifting apart like the old
+ * separate "strategies" / "activities" tables did. */
+function blankTactic(){ return {text:'', ddl:''}; }
+function blankKpi(){ return {name:'', target:'', tactics:[blankTactic(),blankTactic(),blankTactic()]}; }
+function blankFocus(){ return {name:'', kpis:[blankKpi()]}; }
+function normalizeFocusPlan(arrIn){
+  return (arrIn||[]).map(fc=>({
+    name: fc.name||'',
+    kpis: (fc.kpis && fc.kpis.length ? fc.kpis : [blankKpi()]).map(k=>({
+      name: k.name||'', target: k.target||'',
+      tactics: [0,1,2].map(i=>({ text:(k.tactics&&k.tactics[i]&&k.tactics[i].text)||'', ddl:(k.tactics&&k.tactics[i]&&k.tactics[i].ddl)||'' })),
+    })),
+  }));
+}
+function focusPlanField(f, arrIn, cb, ro){
+  const arr = normalizeFocusPlan(arrIn);
+  const wrap = el('div',{class:'field field-wide'},[el('label',{},[f.label])]);
+  const box = el('div',{class:'focusplan-box'});
+
+  function redraw(){
+    box.innerHTML = '';
+    arr.forEach((focus,fi)=>{
+      const card = el('div',{class:'focus-card'});
+      const head = el('div',{class:'focus-head'},[
+        el('span',{class:'focus-n'},['Focus '+(fi+1)]),
+        miniInput(focus.name, 'Name this focus', nv=>{ focus.name=nv; cb(arr); }, ro),
+      ]);
+      if(!ro) head.appendChild(el('button',{class:'icon-btn', onclick:()=>{ arr.splice(fi,1); cb(arr); redraw(); }},['✕ remove focus']));
+      card.appendChild(head);
+
+      focus.kpis.forEach((kpi,ki)=>{
+        const kpiBox = el('div',{class:'kpi-box'});
+        const kpiHead = el('div',{class:'kpi-head'},[
+          el('span',{class:'kpi-n'},['KPI '+(ki+1)]),
+          miniInput(kpi.name, 'KPI to follow (e.g. #APD oGV)', nv=>{ kpi.name=nv; cb(arr); }, ro),
+          miniInput(kpi.target, 'Target', nv=>{ kpi.target=nv; cb(arr); }, ro),
+        ]);
+        if(!ro && focus.kpis.length>1) kpiHead.appendChild(el('button',{class:'icon-btn', onclick:()=>{ focus.kpis.splice(ki,1); cb(arr); redraw(); }},['✕']));
+        kpiBox.appendChild(kpiHead);
+
+        const tt = el('div',{class:'tactic-trio'});
+        kpi.tactics.forEach((t,ti)=>{
+          tt.appendChild(el('div',{class:'tactic-cell'},[
+            el('span',{class:'tactic-n'},['Tactic '+(ti+1)]),
+            miniInput(t.text, 'What will be done', nv=>{ t.text=nv; cb(arr); }, ro),
+            (function(){ const i=el('input',{type:'date', value:t.ddl||''}); i.disabled=!!ro; i.addEventListener('input', ()=>{ t.ddl=i.value; cb(arr); }); return i; })(),
+          ]));
+        });
+        kpiBox.appendChild(tt);
+        card.appendChild(kpiBox);
+      });
+      if(!ro) card.appendChild(el('button',{class:'btn-add btn-add-kpi', onclick:()=>{ focus.kpis.push(blankKpi()); cb(arr); redraw(); }},['+ Add KPI']));
+      box.appendChild(card);
+    });
+  }
+  redraw();
+  wrap.appendChild(box);
+  if(!ro) wrap.appendChild(el('button',{class:'btn-add', onclick:()=>{ arr.push(blankFocus()); cb(arr); redraw(); }},['+ '+(f.addLabel||'Add focus')]));
   return wrap;
 }
 

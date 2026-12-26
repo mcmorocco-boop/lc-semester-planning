@@ -105,6 +105,25 @@ h2{font-size:25px; font-weight:800; margin-bottom:18px; line-height:1.25;}
 .icon-btn{background:var(--ink-2); border:1px solid rgba(255,255,255,0.1); color:var(--red-bright); border-radius:8px; width:32px; height:32px; flex:none;}
 .btn-add{margin-top:8px; background:none; border:1.5px dashed rgba(255,60,60,0.3); color:var(--red-bright); font-weight:700; font-size:12.5px; padding:9px 14px; border-radius:10px; align-self:flex-start;}
 
+.focusplan-box{display:flex; flex-direction:column; gap:16px; margin-top:8px;}
+.focus-card{border:1px solid rgba(255,60,60,0.22); border-radius:14px; background:rgba(255,45,45,0.04); padding:14px 16px;}
+.focus-head{display:flex; align-items:center; gap:10px; margin-bottom:10px;}
+.focus-head input{flex:1; font-weight:700;}
+.focus-n{font-size:11px; font-weight:800; color:var(--red-bright); text-transform:uppercase; letter-spacing:0.05em; flex:none;}
+.kpi-box{border-top:1px dashed rgba(255,255,255,0.12); padding-top:10px; margin-top:10px;}
+.kpi-box:first-of-type{border-top:none; padding-top:0; margin-top:0;}
+.kpi-head{display:flex; align-items:center; gap:8px; margin-bottom:8px;}
+.kpi-head input:nth-child(2){flex:2;}
+.kpi-head input:nth-child(3){flex:1; max-width:120px;}
+.kpi-n{font-size:10.5px; font-weight:800; color:var(--paper-faint); text-transform:uppercase; letter-spacing:0.05em; flex:none;}
+.tactic-trio{display:grid; grid-template-columns:repeat(3,1fr); gap:8px;}
+.tactic-cell{display:flex; flex-direction:column; gap:5px; background:var(--ink-1); border:1px solid rgba(255,255,255,0.08); border-radius:9px; padding:8px 10px;}
+.tactic-n{font-size:10px; font-weight:800; color:var(--paper-faint); text-transform:uppercase; letter-spacing:0.05em;}
+.btn-add-kpi{margin-top:12px;}
+.jd-ref-group{font-size:11.5px; font-weight:800; color:#fff; margin:10px 0 2px;}
+.jd-ref-group:first-child{margin-top:0;}
+@media (max-width:760px){ .tactic-trio{grid-template-columns:1fr;} }
+
 .table-scroll{overflow-x:auto; border-radius:10px; border:1px solid rgba(255,255,255,0.1); max-height:560px; overflow-y:auto;}
 table.edit-table{border-collapse:separate; border-spacing:0; width:100%; font-size:12.5px;}
 table.edit-table th{background:var(--ink-1); color:var(--paper-dim); font-weight:700; padding:8px 7px; text-align:left; white-space:nowrap; position:sticky; top:0; z-index:2; border-bottom:1px solid rgba(255,255,255,0.12);}
