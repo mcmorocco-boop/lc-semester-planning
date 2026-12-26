@@ -90,6 +90,19 @@
       return out;
     },
 
+    // Read-only cross-tool read: another tool's saved rows for this LC on the
+    // same shared Sheet (e.g. tool:'preplanning' to show what an LCVP already
+    // wrote in Pre-Planning, to revisit at NLC Day 1). Returns [] until the
+    // backend is pointed at a Sheet shared with that tool.
+    async loadFromTool(tool, lc){
+      if(window.SYNC.enabled){
+        const a = auth();
+        const out = await call('load', {token:a && a.token, lc, tool});
+        return out.ok ? out.sections : [];
+      }
+      return [];
+    },
+
     async loadOne(lc, module){
       if(window.SYNC.enabled){
         const a = auth();

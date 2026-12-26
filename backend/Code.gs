@@ -5,17 +5,25 @@
  * run setup() once, then Deploy → New deployment → Web app
  * (Execute as: Me · Who has access: Anyone). See backend/SETUP.md.
  *
+ * This Sheet can be shared with the Pre-Planning tool (lc-prereplanning):
+ * every row now carries a Tool column ('nlc' for this tool's own saves,
+ * 'preplanning' for the other tool's), so one Sheet/Web-app can serve both
+ * sites and either one can read the other's saved answers for the same LC.
+ * If this project previously ran without a Tool column, run migrateAddTool()
+ * once before anything else — it is safe to run more than once.
+ *
  * Tabs this script creates and uses:
- *   Config      key / value     MC password, deadline, secret
- *   Passwords   LC / password   one row per LC
- *   Sections    one row per LC + module (status, timestamps, data as JSON)
- *   Feedback    MC feedback per LC + module
+ *   Config      key / value           MC password, deadline, secret
+ *   Passwords   LC / password         one row per LC
+ *   Sections    one row per tool + LC + module (status, timestamps, data as JSON)
+ *   Feedback    MC feedback per tool + LC + module
  */
 
 const LCS = ['Agadir','Ben Guerir','Casablanca','El Jadida','Marrakech','Meknes','Oujda','Rabat','Tangier'];
 const CHUNK = 45000;          // a Sheets cell holds 50,000 characters; data is split across cells
 const DATA_COLS = 10;         // up to 10 chunks ≈ 450,000 characters per section — this tool holds a lot
-const SECTION_HEAD = ['Key','LC','Module','Status','Updated','Submitted','Updated by'];
+const DEFAULT_TOOL = 'nlc';   // this site's own tool id in the shared Sections sheet
+const SECTION_HEAD = ['Key','Tool','LC','Module','Status','Updated','Submitted','Updated by'];
 
 /* ================= setup (run once) ================= */
 function setup(){
@@ -39,9 +47,33 @@ function setup(){
   }
   const head = SECTION_HEAD.concat(Array.from({length:DATA_COLS},(_,i)=>'Data '+(i+1)));
   sheet('Sections', head);
-  sheet('Feedback', ['Key','LC','Module','Feedback','Updated']);
+  sheet('Feedback', ['Key','Tool','LC','Module','Feedback','Updated']);
   const def = ss.getSheetByName('Sheet1'); if(def && ss.getSheets().length > 1 && def.getLastRow()===0) ss.deleteSheet(def);
   return 'Setup done. Now change the MC password and the LC passwords, then deploy as a web app.';
+}
+
+// One-time migration for a Sheet that was set up before the Tool column
+// existed: inserts a 'Tool' column (defaulting every existing row to 'nlc')
+// into Sections and Feedback, and rewrites each row's Key to include it.
+// Safe to run more than once — it does nothing once the column is already there.
+function migrateAddTool(){
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  let touched = [];
+  ['Sections','Feedback'].forEach(name=>{
+    const sh = ss.getSheetByName(name); if(!sh) return;
+    const head = sh.getRange(1,1,1,sh.getLastColumn()).getValues()[0];
+    if(head[1]==='Tool') return; // already migrated
+    sh.insertColumnAfter(1);
+    sh.getRange(1,2).setValue('Tool');
+    const n = sh.getLastRow();
+    if(n>=2){
+      const keys = sh.getRange(2,1,n-1,1).getValues();
+      sh.getRange(2,2,n-1,1).setValues(keys.map(()=>[DEFAULT_TOOL]));
+      sh.getRange(2,1,n-1,1).setValues(keys.map(k=>[[DEFAULT_TOOL, k[0]].join('|')]));
+    }
+    touched.push(name);
+  });
+  return touched.length ? ('Migrated: '+touched.join(', ')) : 'Nothing to migrate — Tool column already present.';
 }
 
 /* ================= HTTP entry points ================= */
@@ -106,7 +138,7 @@ function login(req){
 
 /* ================= sections ================= */
 function sectionsSheet(){ return SpreadsheetApp.getActive().getSheetByName('Sections'); }
-function keyOf(lc, module){ return [lc, module].join('|'); }
+function keyOf(tool, lc, module){ return [tool, lc, module].join('|'); }
 function findRow(sh, key){
   const n = sh.getLastRow(); if(n < 2) return -1;
   const keys = sh.getRange(2,1,n-1,1).getValues();
@@ -116,9 +148,9 @@ function findRow(sh, key){
 function rowToSection(r){
   const chunks = r.slice(SECTION_HEAD.length).join('');
   let data = null; try{ data = chunks ? JSON.parse(chunks) : null; }catch(e){}
-  return {lc:r[1], module:r[2], status:r[3]||'in_progress',
-          updated: r[4] instanceof Date ? r[4].toISOString() : (r[4]||null),
-          submitted: r[5] instanceof Date ? r[5].toISOString() : (r[5]||null), data};
+  return {tool:r[1]||DEFAULT_TOOL, lc:r[2], module:r[3], status:r[4]||'in_progress',
+          updated: r[5] instanceof Date ? r[5].toISOString() : (r[5]||null),
+          submitted: r[6] instanceof Date ? r[6].toISOString() : (r[6]||null), data};
 }
 function allSections(){
   const sh = sectionsSheet(); const n = sh.getLastRow(); if(n<2) return [];
@@ -126,15 +158,19 @@ function allSections(){
 }
 function allFeedback(){
   const sh = SpreadsheetApp.getActive().getSheetByName('Feedback'); const n = sh.getLastRow(); if(n<2) return [];
-  return sh.getRange(2,1,n-1,5).getValues().filter(r=>r[0]).map(r=>({lc:r[1], module:r[2], text:r[3],
-    updated: r[4] instanceof Date ? r[4].toISOString() : r[4]}));
+  return sh.getRange(2,1,n-1,6).getValues().filter(r=>r[0]).map(r=>({tool:r[1]||DEFAULT_TOOL, lc:r[2], module:r[3], text:r[4],
+    updated: r[5] instanceof Date ? r[5].toISOString() : r[5]}));
 }
 
 // LC: every section of its own LC. MC: pass lc, or omit for every LC (overview only — load still needs an lc for the full data).
+// req.tool lets a caller read another tool's saved answers for the same LC
+// (read-only cross-tool use — e.g. NLC Day 1 showing a role's Pre-Planning
+// answers). Omitted, it defaults to this site's own tool.
 function load(req){
   const c = config(); const who = readToken(req.token, c);
   const lc = who.kind==='mc' ? (req.lc||null) : who.lc;
-  const want = s => (!lc || s.lc===lc) && (!req.module || s.module===req.module);
+  const tool = req.tool || DEFAULT_TOOL;
+  const want = s => s.tool===tool && (!lc || s.lc===lc) && (!req.module || s.module===req.module);
   return {ok:true, kind:who.kind, deadline:deadlineIso(c), locked: who.kind==='lc' && deadlinePassed(c),
           sections: allSections().filter(want), feedback: allFeedback().filter(want)};
 }
@@ -142,6 +178,7 @@ function load(req){
 function save(req){
   const c = config(); const who = readToken(req.token, c);
   const lc = who.kind==='mc' ? req.lc : who.lc;
+  const tool = DEFAULT_TOOL; // a site only ever saves into its own tool's rows
   if(!lc || !req.module) return {ok:false, error:'missing_fields'};
   if(who.kind==='lc' && deadlinePassed(c)) return {ok:false, error:'deadline_passed'};
   const text = JSON.stringify(req.data==null ? {} : req.data);
@@ -149,12 +186,12 @@ function save(req){
   const chunks = Array.from({length:DATA_COLS},(_,i)=>text.slice(i*CHUNK,(i+1)*CHUNK));
   const lock = LockService.getScriptLock(); lock.waitLock(20000);
   try{
-    const sh = sectionsSheet(); const key = keyOf(lc, req.module);
+    const sh = sectionsSheet(); const key = keyOf(tool, lc, req.module);
     const now = new Date(); let row = findRow(sh, key);
     let status = 'in_progress', submitted = '';
-    if(row > 0){ const prev = sh.getRange(row,4,1,2).getValues()[0]; status = prev[0]||status; submitted = prev[1]||''; }
+    if(row > 0){ const prev = sh.getRange(row,5,1,2).getValues()[0]; status = prev[0]||status; submitted = prev[1]||''; }
     else row = sh.getLastRow()+1;
-    sh.getRange(row,1,1,SECTION_HEAD.length+DATA_COLS).setValues([[key, lc, req.module, status, now, submitted, req.by||who.kind].concat(chunks)]);
+    sh.getRange(row,1,1,SECTION_HEAD.length+DATA_COLS).setValues([[key, tool, lc, req.module, status, now, submitted, req.by||who.kind].concat(chunks)]);
     return {ok:true, updated: now.toISOString(), status};
   } finally { lock.releaseLock(); }
 }
@@ -167,10 +204,10 @@ function submit(req){
   if(req.reopen && who.kind!=='mc') return {ok:false, error:'mc_only'};
   const lock = LockService.getScriptLock(); lock.waitLock(20000);
   try{
-    const sh = sectionsSheet(); const row = findRow(sh, keyOf(lc, req.module));
+    const sh = sectionsSheet(); const row = findRow(sh, keyOf(DEFAULT_TOOL, lc, req.module));
     if(row < 0) return {ok:false, error:'nothing_saved_yet'};
     const now = new Date();
-    sh.getRange(row,4,1,2).setValues([[req.reopen ? 'in_progress' : 'final', req.reopen ? '' : now]]);
+    sh.getRange(row,5,1,2).setValues([[req.reopen ? 'in_progress' : 'final', req.reopen ? '' : now]]);
     return {ok:true, status: req.reopen ? 'in_progress' : 'final'};
   } finally { lock.releaseLock(); }
 }
@@ -179,19 +216,20 @@ function feedback(req){
   const c = config(); const who = readToken(req.token, c);
   if(who.kind!=='mc') return {ok:false, error:'mc_only'};
   const sh = SpreadsheetApp.getActive().getSheetByName('Feedback');
-  const key = keyOf(req.lc, req.module);
+  const key = keyOf(DEFAULT_TOOL, req.lc, req.module);
   const lock = LockService.getScriptLock(); lock.waitLock(20000);
   try{
     let row = findRow(sh, key); if(row<0) row = sh.getLastRow()+1;
-    sh.getRange(row,1,1,5).setValues([[key, req.lc, req.module, String(req.text||''), new Date()]]);
+    sh.getRange(row,1,1,6).setValues([[key, DEFAULT_TOOL, req.lc, req.module, String(req.text||''), new Date()]]);
     return {ok:true};
   } finally { lock.releaseLock(); }
 }
 
-// MC tracker: status of every LC × module, without the heavy data.
+// MC tracker: status of every LC × module, without the heavy data. Scoped to
+// this site's own tool — the other tool has its own MC login and overview.
 function overview(req){
   const c = config(); const who = readToken(req.token, c);
   if(who.kind!=='mc') return {ok:false, error:'mc_only'};
   return {ok:true, deadline:deadlineIso(c), lcs:LCS,
-    sections: allSections().map(s=>({lc:s.lc, module:s.module, status:s.status, updated:s.updated, submitted:s.submitted}))};
+    sections: allSections().filter(s=>s.tool===DEFAULT_TOOL).map(s=>({lc:s.lc, module:s.module, status:s.status, updated:s.updated, submitted:s.submitted}))};
 }
