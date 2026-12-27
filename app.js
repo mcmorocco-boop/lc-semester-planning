@@ -140,10 +140,74 @@ function renderShell(){
     el('span',{},[(STATE.kind==='mc'?'MC · ':'LC ')+STATE.lc+' · '+ROLE_LABEL[STATE.role]]),
     el('button',{onclick:()=>{ window.SYNC.clearAuth(); boot(); }},['switch']),
   ]));
+  const overall = overallProgress();
+  if(overall){
+    const pct = overall.total ? Math.round(overall.done/overall.total*100) : 0;
+    rail.appendChild(el('div',{class:'overall-progress'},[
+      el('div',{class:'overall-progress-head'},[el('span',{},['Your planning']), el('span',{},[pct+'%'])]),
+      el('div',{class:'overall-progress-track'},[el('div',{class:'overall-progress-fill', style:'width:'+pct+'%'})]),
+    ]));
+  }
 
-  rail.appendChild(buildNav());
+  rail.appendChild(navSearch());
+  const navHost = el('div',{class:'nav-host'});
+  navHost.appendChild(buildNav());
+  rail.appendChild(navHost);
   root.appendChild(el('div',{class:'shell'},[rail, el('main',{id:'main'})]));
   openModule(currentModuleId || (STATE.kind==='mc' ? 'national_overview' : 'overview_dash'));
+}
+
+const NAV_COLLAPSE_KEY = 'lcmtNavCollapse';
+function readCollapsed(){ try{ return new Set(JSON.parse(localStorage.getItem(NAV_COLLAPSE_KEY)||'[]')); }catch(e){ return new Set(); } }
+function writeCollapsed(set){ try{ localStorage.setItem(NAV_COLLAPSE_KEY, JSON.stringify([...set])); }catch(e){} }
+
+function navSearch(){
+  const box = el('div',{class:'nav-search'});
+  const input = el('input',{type:'text', placeholder:'🔎 Filter sections… ( / )'});
+  input.addEventListener('input', ()=> filterNav(input.value.trim().toLowerCase()));
+  box.appendChild(input);
+  window.addEventListener('keydown', e=>{
+    if(e.key==='/' && document.activeElement!==input && !/input|textarea/i.test(document.activeElement.tagName)){
+      e.preventDefault(); input.focus();
+    }
+    if(e.key==='Escape' && document.activeElement===input){ input.value=''; filterNav(''); input.blur(); }
+  });
+  return box;
+}
+function filterNav(q){
+  const nav = document.querySelector('.nav'); if(!nav) return;
+  if(!q){
+    nav.querySelectorAll('.step, .nav-group, .nav-subgroup').forEach(n=> n.style.display='');
+    nav.classList.remove('filtering');
+    applyCollapseState();
+    return;
+  }
+  nav.classList.add('filtering');
+  nav.querySelectorAll('.step').forEach(step=>{
+    const match = step.textContent.toLowerCase().includes(q);
+    step.style.display = match ? '' : 'none';
+  });
+  nav.querySelectorAll('.nav-subgroup').forEach(sg=>{
+    let n = sg.nextElementSibling, any = false;
+    while(n && n.classList.contains('step')){ if(n.style.display!=='none') any = true; n = n.nextElementSibling; }
+    sg.style.display = any ? '' : 'none';
+  });
+  nav.querySelectorAll('.nav-group').forEach(g=>{
+    let n = g.nextElementSibling, any = false;
+    while(n && !n.classList.contains('nav-group')){ if(n.style.display!=='none') any = true; n = n.nextElementSibling; }
+    g.style.display = any ? '' : 'none';
+  });
+}
+function applyCollapseState(){
+  const collapsed = readCollapsed();
+  document.querySelectorAll('.nav-group, .nav-subgroup').forEach(h=>{
+    const key = h.dataset.key; if(!key) return;
+    const isClosed = collapsed.has(key);
+    h.classList.toggle('closed', isClosed);
+    let n = h.nextElementSibling;
+    const stopClass = h.classList.contains('nav-group') ? 'nav-group' : null;
+    while(n && n.classList.contains('step')){ n.style.display = isClosed ? 'none' : ''; n = n.nextElementSibling; }
+  });
 }
 
 function buildNav(){
@@ -151,24 +215,51 @@ function buildNav(){
   if(STATE.kind==='mc') nav.appendChild(navLink('national_overview', '🌍', 'National Overview'));
   nav.appendChild(navLink('overview_dash', '📊', 'LC Dashboard'));
   GROUPS.forEach(g=>{
-    nav.appendChild(el('div',{class:'nav-group'},[g.label]));
     const mods = MODULES.filter(m=>m.day===g.day);
+    const gp = moduleGroupProgress(mods);
+    nav.appendChild(navHeader('nav-group', 'day'+g.day, g.label, gp));
     if(g.day===2){
       const pillars = PILLAR_ORDER.filter(p=> mods.some(m=>m.pillar===p));
       pillars.forEach(p=>{
-        nav.appendChild(el('div',{class:'nav-subgroup'},[PILLAR_LABEL[p]||p]));
-        mods.filter(m=>m.pillar===p).forEach(m=> nav.appendChild(navLink(m.id, m.emoji, m.label)));
+        const pMods = mods.filter(m=>m.pillar===p);
+        nav.appendChild(navHeader('nav-subgroup', 'pillar'+p, PILLAR_LABEL[p]||p, moduleGroupProgress(pMods)));
+        pMods.forEach(m=> nav.appendChild(navLink(m.id, m.emoji, m.label, moduleProgress(m))));
       });
     } else {
-      mods.forEach(m=> nav.appendChild(navLink(m.id, m.emoji, m.label)));
+      mods.forEach(m=> nav.appendChild(navLink(m.id, m.emoji, m.label, moduleProgress(m))));
     }
   });
+  requestAnimationFrame(applyCollapseState);
   return nav;
 }
+function moduleGroupProgress(mods){
+  return mods.reduce((a,m)=>{ const p=moduleProgress(m); a.done+=p.done; a.total+=p.total; return a; }, {done:0,total:0});
+}
+function navHeader(cls, key, label, progress){
+  const h = el('div',{class:cls});
+  h.dataset.key = key;
+  const caret = el('span',{class:'nav-caret'},['▾']);
+  h.appendChild(caret);
+  h.appendChild(el('span',{class:'nav-head-label'},[label]));
+  if(progress && progress.total && STATE.kind==='lc'){
+    const full = progress.done===progress.total;
+    h.appendChild(el('span',{class:'nav-head-badge'+(full?' full':'')},[progress.done+'/'+progress.total]));
+  }
+  h.addEventListener('click', ()=>{
+    const collapsed = readCollapsed();
+    if(collapsed.has(key)) collapsed.delete(key); else collapsed.add(key);
+    writeCollapsed(collapsed);
+    applyCollapseState();
+  });
+  return h;
+}
 
-function navLink(id, emoji, label){
+function navLink(id, emoji, label, progress){
+  const done = progress && progress.total>0 && progress.done===progress.total;
+  const started = progress && progress.done>0 && !done;
+  const dot = el('span',{class:'nav-dot'+(done?' done':started?' started':'')});
   const a = el('a',{class:'step'+(id===currentModuleId?' active':''), onclick:(e)=>{ e.preventDefault(); openModule(id); }},[
-    el('span',{class:'emoji'},[emoji||'•']), el('span',{},[label]),
+    el('span',{class:'emoji'},[emoji||'•']), el('span',{class:'step-label'},[label]), dot,
   ]);
   return a;
 }
@@ -176,20 +267,30 @@ function navLink(id, emoji, label){
 async function openModule(id){
   currentModuleId = id;
   document.querySelectorAll('.step').forEach(s=>s.classList.remove('active'));
-  renderShellNavActive();
+  const activeLink = renderShellNavActive();
+  if(activeLink && activeLink.scrollIntoView) activeLink.scrollIntoView({block:'nearest', behavior:'smooth'});
   const main = document.getElementById('main');
+  main.classList.remove('main-in'); void main.offsetWidth; // restart the entrance animation
   main.innerHTML = '';
-  if(id==='overview_dash'){ renderDashboard(main); return; }
-  if(id==='national_overview'){ await renderNationalOverview(main); return; }
-  const mod = moduleById(id);
-  if(!mod){ main.appendChild(el('p',{},['Not found.'])); return; }
-  renderModulePage(main, mod);
+  if(id==='overview_dash'){ renderDashboard(main); }
+  else if(id==='national_overview'){ await renderNationalOverview(main); }
+  else {
+    const mod = moduleById(id);
+    if(!mod){ main.appendChild(el('p',{},['Not found.'])); }
+    else renderModulePage(main, mod);
+  }
+  requestAnimationFrame(()=> main.classList.add('main-in'));
 }
 function renderShellNavActive(){
-  // Re-render just the rail's active state by rebuilding nav (cheap enough).
-  const rail = document.querySelector('.rail'); if(!rail) return;
-  const old = rail.querySelector('.nav'); if(!old) return;
-  rail.replaceChild(buildNav(), old);
+  // Re-render the rail's nav (progress badges/dots change as you fill fields in).
+  const rail = document.querySelector('.rail'); if(!rail) return null;
+  const host = rail.querySelector('.nav-host'); if(!host) return null;
+  const old = host.querySelector('.nav');
+  const fresh = buildNav();
+  if(old) host.replaceChild(fresh, old); else host.appendChild(fresh);
+  const bar = rail.querySelector('.overall-progress-fill');
+  if(bar){ const o = overallProgress(); const pct = o && o.total ? Math.round(o.done/o.total*100) : 0; bar.style.width = pct+'%'; rail.querySelector('.overall-progress-head span:last-child').textContent = pct+'%'; }
+  return fresh.querySelector('.step.active');
 }
 
 // Every storage id a module can occupy (so completion tracking covers composite / perRole modules too).
@@ -202,6 +303,18 @@ function moduleStorageIds(m){
     else ids.push(base);
   });
   return ids;
+}
+
+// Live per-module completion, for the nav dots/badges — cheap enough to call
+// on every render since STATE.sections lives in memory already.
+function moduleProgress(m){
+  const ids = moduleStorageIds(m);
+  const done = ids.filter(id=> STATE.sections.some(s=>s.module===id && s.data && Object.keys(s.data).length)).length;
+  return {done, total: ids.length};
+}
+function overallProgress(){
+  if(STATE.kind!=='lc') return null;
+  return sectionCompletion(STATE.sections);
 }
 
 /* ============================= DATA ACCESS ============================= */
@@ -217,6 +330,14 @@ function markSection(storageId, data){
 function saveSection(storageId, data){
   markSection(storageId, data);
   window.SYNC.queueSave(STATE.lc, storageId, data, STATE.role);
+  scheduleNavRefresh();
+}
+// Debounced so the nav's progress dots/badges catch up with typing without
+// rebuilding the whole sidebar on every keystroke.
+let navRefreshTimer = null;
+function scheduleNavRefresh(){
+  clearTimeout(navRefreshTimer);
+  navRefreshTimer = setTimeout(()=>{ if(document.querySelector('.nav-host')) renderShellNavActive(); }, 600);
 }
 
 /* ============================= MODULE PAGE ============================= */
