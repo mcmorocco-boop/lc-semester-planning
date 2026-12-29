@@ -42,12 +42,12 @@ function lcLogo(lc, cls){
   });
   return img;
 }
-const PRODUCT_CODES = ['ogv','ogta','ogte','igv','igta','igte'];
+const PRODUCT_CODES = ['ogv','ogta','ogte','igv','igta','igte','icx'];
 function productCodeFromId(id){
-  const m = String(id).match(/^(?:goal|strategy|jd)_(ogv|ogta|ogte|igv|igta|igte)$/);
+  const m = String(id).match(/^(?:goal|strategy|jd)_(ogv|ogta|ogte|igv|igta|igte|icx)$/);
   return m ? m[1] : null;
 }
-function productLogo(code, cls){ return logoImg('logos/products/'+code+'.png', code.toUpperCase()+' logo', cls); }
+function productLogo(code, cls){ return logoImg('logos/products/'+code+'.svg', code.toUpperCase()+' logo', cls); }
 
 /* ============================= AUTH ============================= */
 function readAuth(){ return window.SYNC.auth(); }
@@ -258,8 +258,10 @@ function navLink(id, emoji, label, progress){
   const done = progress && progress.total>0 && progress.done===progress.total;
   const started = progress && progress.done>0 && !done;
   const dot = el('span',{class:'nav-dot'+(done?' done':started?' started':'')});
+  const pcode = productCodeFromId(id);
+  const icon = pcode ? productLogo(pcode,'product-logo product-logo-xs') : el('span',{class:'emoji'},[emoji||'•']);
   const a = el('a',{class:'step'+(id===currentModuleId?' active':''), onclick:(e)=>{ e.preventDefault(); openModule(id); }},[
-    el('span',{class:'emoji'},[emoji||'•']), el('span',{class:'step-label'},[label]), dot,
+    icon, el('span',{class:'step-label'},[label]), dot,
   ]);
   return a;
 }
@@ -525,15 +527,15 @@ function renderDashboard(main){
   panel.appendChild(el('div',{class:'eyebrow'},['📊 Overview']));
   panel.appendChild(el('h2',{},['LC '+STATE.lc+' — term at a glance']));
 
-  const exch = [['oGV','goal_ogv'],['oGTa','goal_ogta'],['oGTe','goal_ogte'],['iGV','goal_igv'],['iGTa','goal_igta'],['iGTe','goal_igte']];
+  const exch = [['oGV','goal_ogv','ogv'],['oGTa','goal_ogta','ogta'],['oGTe','goal_ogte','ogte'],['iGV','goal_igv','igv'],['iGTa','goal_igta','igta'],['iGTe','goal_igte','igte']];
   const tiles = el('div',{class:'tiles'});
   let totalApd=0, totalRea=0;
-  exch.forEach(([label,id])=>{
+  exch.forEach(([label,id,pcode])=>{
     const data = sectionData(id);
     const apd = funnelTotal(data,'funnel','approvals') || Number(data.goalApd)||0;
     const rea = funnelTotal(data,'funnel','realised') || 0;
     totalApd += apd; totalRea += rea;
-    tiles.appendChild(statTile(label, apd? (apd+' APD'):'—', rea? (rea+' REA'):''));
+    tiles.appendChild(statTile(label, apd? (apd+' APD'):'—', rea? (rea+' REA'):'', pcode));
   });
   tiles.appendChild(statTile('Total exchange', totalApd+' APD', totalRea+' REA'));
   const finance = sectionData('goal_finance');
@@ -548,7 +550,12 @@ function renderDashboard(main){
   MODULES.forEach(m=>{
     const ids = moduleStorageIds(m);
     const done = ids.filter(id=> STATE.sections.some(s=>s.module===id && s.data && Object.keys(s.data).length)).length;
-    grid.appendChild(el('a',{class:'prog-chip'+(done?' done':''), onclick:()=>openModule(m.id)},[m.emoji+' '+m.label+(ids.length>1? ' ('+done+'/'+ids.length+')': (done? ' ✓':''))]));
+    const pcode = productCodeFromId(m.id);
+    const chip = el('a',{class:'prog-chip'+(done?' done':''), onclick:()=>openModule(m.id)},[
+      pcode? productLogo(pcode,'product-logo product-logo-xs') : el('span',{class:'chip-emoji'},[m.emoji]),
+      el('span',{},[m.label+(ids.length>1? ' ('+done+'/'+ids.length+')': (done? ' ✓':''))]),
+    ]);
+    grid.appendChild(chip);
   });
   panel.appendChild(grid);
   main.appendChild(panel);
@@ -623,8 +630,11 @@ async function viewLC(lc){
   renderShell();
 }
 
-function statTile(label, value, sub){
-  return el('div',{class:'tile'},[el('div',{class:'tile-label'},[label]), el('div',{class:'tile-value'},[String(value)]), sub? el('div',{class:'tile-sub'},[sub]) : null]);
+function statTile(label, value, sub, pcode){
+  return el('div',{class:'tile'},[
+    pcode? el('div',{class:'tile-top'},[productLogo(pcode,'product-logo product-logo-sm')]) : null,
+    el('div',{class:'tile-label'},[label]), el('div',{class:'tile-value'},[String(value)]), sub? el('div',{class:'tile-sub'},[sub]) : null,
+  ]);
 }
 
 /* ============================= FIELD RENDERERS ============================= */
