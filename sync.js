@@ -125,7 +125,7 @@
         }catch(e){ status('Offline — not saved to the sheet.', 'bad'); return {ok:false, error:'network'}; }
       }
       try{
-        localStorage.setItem(localKey(lc, module), JSON.stringify({lc, module, status:'in_progress', updated:new Date().toISOString(), data}));
+        localStorage.setItem(localKey(lc, module), JSON.stringify({lc, module, status:'in_progress', updated:new Date().toISOString(), by, data}));
         status('Saved on this device · '+hhmm(new Date()), 'good');
       }catch(e){ status('Could not save.', 'bad'); }
       return {ok:true};

@@ -8,7 +8,7 @@ const LCS = ['Agadir','Ben Guerir','Casablanca','El Jadida','Marrakech','Meknes'
 const LC_PASSWORDS = Object.fromEntries(LCS.map(lc=>[lc, lc.toLowerCase().replace(/\s+/g,'')+'2526']));
 const MC_PASSWORD = 'mc2526';
 
-let STATE = { lc:null, role:null, kind:null, sections:[] }; // sections = cache of every saved doc for this LC
+let STATE = { lc:null, role:null, kind:null, name:null, sections:[] }; // sections = cache of every saved doc for this LC
 
 function el(tag, attrs, kids){
   const n = document.createElement(tag);
@@ -105,9 +105,18 @@ function renderRolePicker(){
     el('h1',{},['Welcome, LC '+(a.lc||'')+'.']),
     el('p',{class:'tag'},['Who are you on this EB? This decides which sections you can edit — everyone can still read the rest.']),
   ]);
+  const nameInput = el('input',{type:'text', placeholder:'Your name', value:a.name||'', class:'name-input', autocomplete:'off'});
+  const nameErr = el('p',{class:'err'});
+  wrap.appendChild(el('div',{class:'name-field'},[el('label',{},['Your name (shown when you save a section):']), nameInput, nameErr]));
   const grid = el('div',{class:'role-grid'});
+  function pickRole(r){
+    const name = nameInput.value.trim();
+    if(!name){ nameErr.textContent = 'Enter your name first — it gets saved next to anything you fill in.'; nameInput.focus(); return; }
+    writeAuth(Object.assign({}, a, {role:r.id, name}));
+    boot();
+  }
   ROLES.forEach(r=>{
-    const b = el('button',{class:'role-card', onclick:()=>{ writeAuth(Object.assign({}, a, {role:r.id})); boot(); }},[r.label]);
+    const b = el('button',{class:'role-card', onclick:()=>pickRole(r)},[r.label]);
     grid.appendChild(b);
   });
   wrap.appendChild(grid);
@@ -129,8 +138,8 @@ async function boot(){
   const a = readAuth();
   if(!a || !a.kind){ renderGate(); return; }
   if(a.kind==='lc' && !a.lc){ renderGate(); return; }
-  if(!a.role){ renderRolePicker(); return; }
-  STATE.lc = a.lc; STATE.role = a.role; STATE.kind = a.kind;
+  if(!a.role || !a.name){ renderRolePicker(); return; }
+  STATE.lc = a.lc; STATE.role = a.role; STATE.kind = a.kind; STATE.name = a.name;
   STATE.sections = await window.SYNC.loadAll(STATE.lc);
   renderShell();
 }
@@ -324,6 +333,32 @@ function overallProgress(){
   return sectionCompletion(STATE.sections);
 }
 
+// In-app stale-section nudge: no email/Telegram, just a banner on the module
+// itself next time someone (on this LC) opens it.
+const STALE_DAYS = 14;
+function daysSince(iso){
+  if(!iso) return null;
+  return Math.floor((Date.now() - new Date(iso).getTime()) / 86400000);
+}
+function moduleStaleInfo(mod){
+  if(STATE.kind!=='lc') return null; // this is a nudge for the LC doing the work, not MC visitors
+  const touched = moduleStorageIds(mod)
+    .map(id=> STATE.sections.find(s=>s.module===id))
+    .filter(s=> s && s.data && Object.keys(s.data).length && s.updated);
+  if(!touched.length) return null; // never started yet isn't "stale" — the nav dot already shows that
+  let latest = touched[0];
+  touched.forEach(s=>{ if(new Date(s.updated) > new Date(latest.updated)) latest = s; });
+  const days = daysSince(latest.updated);
+  if(days==null || days < STALE_DAYS) return null;
+  return {days, by: latest.by||null};
+}
+function staleBanner(info){
+  const who = info.by ? ' (last saved by '+info.by+')' : '';
+  return el('div',{class:'stale-banner'},[
+    '⏳ This section hasn\u2019t been touched in '+info.days+' days'+who+' — give it a quick update if anything\u2019s changed.'
+  ]);
+}
+
 /* ============================= DATA ACCESS ============================= */
 function sectionData(storageId){
   const s = STATE.sections.find(x=>x.module===storageId);
@@ -331,12 +366,14 @@ function sectionData(storageId){
 }
 function markSection(storageId, data){
   const i = STATE.sections.findIndex(x=>x.module===storageId);
-  const rec = {lc:STATE.lc, module:storageId, data, status:'in_progress', updated:new Date().toISOString()};
+  const rec = {lc:STATE.lc, module:storageId, data, status:'in_progress', updated:new Date().toISOString(), by:STATE.name||STATE.role};
   if(i>=0) STATE.sections[i] = rec; else STATE.sections.push(rec);
 }
 function saveSection(storageId, data){
   markSection(storageId, data);
-  window.SYNC.queueSave(STATE.lc, storageId, data, STATE.role);
+  // Pass the person's actual name (not their role) so "who last touched this"
+  // is useful — falls back to role only for pre-name sessions that somehow skip the gate.
+  window.SYNC.queueSave(STATE.lc, storageId, data, STATE.name||STATE.role);
   scheduleNavRefresh();
 }
 // Debounced so the nav's progress dots/badges catch up with typing without
@@ -361,6 +398,8 @@ function renderModulePage(main, mod){
   ]));
   if(mod.intro) panel.appendChild(el('p',{class:'intro'},[mod.intro]));
   if(mod.optional) panel.appendChild(el('p',{class:'intro'},['Optional section.']));
+  const stale = moduleStaleInfo(mod);
+  if(stale) panel.appendChild(staleBanner(stale));
   if(mod.day===2 && NATIONAL_DIRECTION.byPillar[mod.pillar]) panel.appendChild(nationalDirectionBox(mod.pillar));
   if(mod.refList) panel.appendChild(jdReferenceBox(mod.refTitle||'Reference', mod.refList));
   if(mod.topicList) panel.appendChild(jdReferenceBox(mod.topicTitle||'Reference', mod.topicList));
@@ -574,6 +613,27 @@ function sectionCompletion(sections){
   });
   return {total, done};
 }
+// Per-LC "who last touched this, when, and is it stale" — the data behind
+// the rollup's status dots. Mirrors the per-module staleness logic above,
+// just rolled up across every section an LC has saved.
+const AT_RISK_DAYS = 7;
+function lcTouchInfo(secs){
+  const touched = secs.filter(s=>s && s.data && Object.keys(s.data).length && s.updated);
+  if(!touched.length) return {lastTouched:null, lastBy:null, days:null, status:'none'};
+  let latest = touched[0];
+  touched.forEach(s=>{ if(new Date(s.updated) > new Date(latest.updated)) latest = s; });
+  const days = daysSince(latest.updated);
+  const status = days==null ? 'none' : days>=STALE_DAYS ? 'stale' : days>=AT_RISK_DAYS ? 'warn' : 'good';
+  return {lastTouched:latest.updated, lastBy:latest.by||null, days, status};
+}
+function relativeDays(days){
+  if(days==null) return 'Never';
+  if(days<=0) return 'Today';
+  if(days===1) return '1 day ago';
+  return days+' days ago';
+}
+const STATUS_LABEL = {good:'On track', warn:'At risk', stale:'Stale', none:'Not started'};
+
 async function renderNationalOverview(main){
   const panel = el('div',{class:'panel panel-wide'});
   panel.appendChild(el('div',{class:'eyebrow'},['🌍 National Overview — MC view']));
@@ -592,37 +652,60 @@ async function renderNationalOverview(main){
     const revenue = funnelTotal(get('goal_finance'),'revenue','total');
     const members = get('lc_overview').members;
     const comp = sectionCompletion(secs);
-    return {lc, apd, rea, revenue, members, pct: comp.total? Math.round(comp.done/comp.total*100):0, done:comp.done, total:comp.total};
+    const touch = lcTouchInfo(secs);
+    return {lc, apd, rea, revenue, members, pct: comp.total? Math.round(comp.done/comp.total*100):0, done:comp.done, total:comp.total, touch};
   });
 
   const tiles = el('div',{class:'tiles'});
   tiles.appendChild(statTile('Total #APD planned', rows.reduce((s,r)=>s+r.apd,0), ''));
   tiles.appendChild(statTile('Total #REA planned', rows.reduce((s,r)=>s+r.rea,0), ''));
   tiles.appendChild(statTile('Total revenue planned', rows.reduce((s,r)=>s+r.revenue,0).toLocaleString(), ''));
-  tiles.appendChild(statTile('LCs with any data', rows.filter(r=>r.done>0).length+' / '+LCS.length, ''));
+  tiles.appendChild(statTile('Stale (>'+STALE_DAYS+' days)', rows.filter(r=>r.touch.status==='stale').length+' / '+LCS.length, ''));
   panel.appendChild(tiles);
 
   panel.appendChild(el('div',{class:'block-title'},['Planning completion by LC']));
   rows.slice().sort((a,b)=>b.pct-a.pct).forEach(r=>{
     panel.appendChild(el('div',{class:'bar-row', style:'cursor:pointer;', onclick:()=>viewLC(r.lc)},[
+      el('span',{class:'status-dot status-'+r.touch.status, title:STATUS_LABEL[r.touch.status]}),
       el('div',{class:'bar-label'},[r.lc]),
       el('div',{class:'bar-track'},[el('div',{class:'bar-fill', style:'width:'+r.pct+'%'})]),
       el('div',{class:'bar-value'},[r.pct+'%']),
     ]));
   });
 
-  panel.appendChild(el('div',{class:'block-title', style:'margin-top:24px;'},['Exchange goals by LC (click a row to open it)']));
-  const table = el('table',{class:'readout'});
-  table.appendChild(el('tr',{},[el('th',{},['LC']),el('th',{},['#APD']),el('th',{},['#REA']),el('th',{},['Revenue']),el('th',{},['#Members']),el('th',{},['Completion'])]));
-  rows.forEach(r=>{
-    const tr = el('tr',{style:'cursor:pointer;', onclick:()=>viewLC(r.lc)},[
-      el('td',{},[r.lc]), el('td',{},[String(r.apd)]), el('td',{},[String(r.rea)]),
-      el('td',{},[r.revenue? r.revenue.toLocaleString():'—']), el('td',{},[r.members||'—']),
-      el('td',{},[r.done+'/'+r.total]),
-    ]);
-    table.appendChild(tr);
-  });
-  panel.appendChild(table);
+  const tableHead = el('div',{class:'block-title-row', style:'margin-top:24px;'},[
+    el('div',{class:'block-title'},['Exchange goals by LC (click a row to open it)']),
+  ]);
+  const staleToggleWrap = el('label',{class:'stale-toggle'});
+  const staleToggle = el('input',{type:'checkbox'});
+  staleToggleWrap.appendChild(staleToggle);
+  staleToggleWrap.appendChild(document.createTextNode(' Show stale only'));
+  tableHead.appendChild(staleToggleWrap);
+  panel.appendChild(tableHead);
+
+  const tableHost = el('div',{});
+  panel.appendChild(tableHost);
+  function renderTable(){
+    tableHost.innerHTML = '';
+    const visible = staleToggle.checked ? rows.filter(r=>r.touch.status==='stale') : rows;
+    const table = el('table',{class:'readout'});
+    table.appendChild(el('tr',{},[el('th',{},['LC']),el('th',{},['#APD']),el('th',{},['#REA']),el('th',{},['Revenue']),el('th',{},['#Members']),el('th',{},['Completion']),el('th',{},['Last touched']),el('th',{},['By'])]));
+    if(!visible.length) table.appendChild(el('tr',{},[el('td',{colspan:'8', style:'color:var(--paper-faint);'},['No LCs match — nothing stale right now.'])]));
+    visible.forEach(r=>{
+      const tr = el('tr',{style:'cursor:pointer;', onclick:()=>viewLC(r.lc)},[
+        el('td',{},[el('span',{class:'status-dot status-'+r.touch.status, title:STATUS_LABEL[r.touch.status]}), ' '+r.lc]),
+        el('td',{},[String(r.apd)]), el('td',{},[String(r.rea)]),
+        el('td',{},[r.revenue? r.revenue.toLocaleString():'—']), el('td',{},[r.members||'—']),
+        el('td',{},[r.done+'/'+r.total]),
+        el('td',{},[relativeDays(r.touch.days)]),
+        el('td',{},[r.touch.lastBy||'—']),
+      ]);
+      table.appendChild(tr);
+    });
+    tableHost.appendChild(table);
+  }
+  staleToggle.addEventListener('change', renderTable);
+  renderTable();
   main.appendChild(panel);
 }
 
@@ -882,4 +965,7 @@ function focusPlanField(f, arrIn, cb, ro){
 window.addEventListener('DOMContentLoaded', boot);
 window.__TEST_boot = boot;
 window.__TEST_open = openModule;
+window.__TEST_state = STATE;
+window.__TEST_saveSection = saveSection;
+window.__TEST_moduleStorageIds = moduleStorageIds;
 })();

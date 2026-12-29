@@ -150,7 +150,8 @@ function rowToSection(r){
   let data = null; try{ data = chunks ? JSON.parse(chunks) : null; }catch(e){}
   return {tool:r[1]||DEFAULT_TOOL, lc:r[2], module:r[3], status:r[4]||'in_progress',
           updated: r[5] instanceof Date ? r[5].toISOString() : (r[5]||null),
-          submitted: r[6] instanceof Date ? r[6].toISOString() : (r[6]||null), data};
+          submitted: r[6] instanceof Date ? r[6].toISOString() : (r[6]||null),
+          by: r[7]||null, data};
 }
 function allSections(){
   const sh = sectionsSheet(); const n = sh.getLastRow(); if(n<2) return [];
