@@ -356,6 +356,7 @@ function renderModulePage(main, mod){
   if(mod.optional) panel.appendChild(el('p',{class:'intro'},['Optional section.']));
   if(mod.day===2 && NATIONAL_DIRECTION.byPillar[mod.pillar]) panel.appendChild(nationalDirectionBox(mod.pillar));
   if(mod.refList) panel.appendChild(jdReferenceBox(mod.refTitle||'Reference', mod.refList));
+  if(mod.topicList) panel.appendChild(jdReferenceBox(mod.topicTitle||'Reference', mod.topicList));
 
   const parts = mod.parts || [Object.assign({id:'main', owner:mod.owner, instancing:mod.instancing, roles:mod.roles, fields:mod.fields, label:null}, {})];
   parts.forEach(part=>{

@@ -321,6 +321,21 @@ const JD_REFERENCE = {
   ],
 };
 
+// Per-function planning topics for the Day-2 NLC sessions — the lenses each
+// seat's 3 Focuses (in the Focus→KPI→Tactics plan below) should be chosen
+// from. "oGX" = oGV/oGTa/oGTe collectively, so the three share one list.
+// BD&EwA intentionally left out for now (reference content pending).
+const TOPIC_FRAMEWORK = {
+  ogv:  ['SnD (IR)', 'Goal setting', 'Strategies', 'Department management', 'Operational excellence system'],
+  ogta: ['SnD (IR)', 'Goal setting', 'Strategies', 'Department management', 'Operational excellence system'],
+  ogte: ['SnD (IR)', 'Goal setting', 'Strategies', 'Department management', 'Operational excellence system'],
+  mkt:  ['SnD', 'Market understanding', 'Events management', 'Campaigns mapping', 'Blue Book understanding',
+         'Numerical setting and strategies for market penetration and SUs generation'],
+  icx:  ['Sales', 'Numericals', 'Strategies', 'CXP', 'IR management', 'Branding'],
+  tmim: ['Experience mapping', 'HR system', 'MM management', 'Data-based decisions', 'ICOMM'],
+  fl:   ['Financial management', 'Events management', 'Investments', 'Legalities'],
+};
+
 // MoGX — the oGX (oGV/oGTa/oGTe) ↔ MKT alignment session. Shared by all four
 // seats rather than owned by one; see canEditPart's 'mogx' special case in app.js.
 MODULES.push({id:'mogx_synergy', label:'MoGX Synergy — oGX × MKT', emoji:'🔗', group:'strategy', owner:'mogx',
@@ -335,6 +350,7 @@ MODULES.push({id:'mogx_synergy', label:'MoGX Synergy — oGX × MKT', emoji:'�
 LCVP_ROLES.forEach(role=>{
   MODULES.push({id:'strategy_'+role.id, label:'LCVP '+role.label.replace('LCVP ','')+' | Strategy', emoji:'🧭', group:'strategy', owner:role.id,
     intro:'Scaling-Up style: pick your focuses for the term, name the KPI(s) each one lives or dies by, then set exactly 3 tactics per KPI with a deadline.',
+    topicList: TOPIC_FRAMEWORK[role.id], topicTitle:"This term's planning focus areas — choose your 3 Focuses from here",
     fields:[
       {key:'positiveInferences', label:'Main positive inferences (previous strategies)', type:'textarea'},
       {key:'negativeInferences', label:'Main negative inferences (previous strategies)', type:'textarea'},
