@@ -47,7 +47,12 @@ function productCodeFromId(id){
   const m = String(id).match(/^(?:goal|strategy|jd)_(ogv|ogta|ogte|igv|igta|igte|icx)$/);
   return m ? m[1] : null;
 }
-function productLogo(code, cls){ return logoImg('logos/products/'+code+'.svg', code.toUpperCase()+' logo', cls); }
+// Official AIESEC exchange-program marks (from logos.aiesec.org) for everything
+// but iCX, which has no official global mark — that one stays a drawn icon.
+function productLogo(code, cls){
+  const ext = code==='icx' ? 'svg' : 'png';
+  return logoImg('logos/products/'+code+'.'+ext, code.toUpperCase()+' logo', cls);
+}
 
 /* ============================= AUTH ============================= */
 function readAuth(){ return window.SYNC.auth(); }

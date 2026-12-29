@@ -101,10 +101,12 @@ main{flex:1; min-width:0; display:flex; justify-content:center; padding:48px 28p
 .panel-wide{max-width:1240px;}
 .title-row{display:flex; align-items:center; gap:12px; margin-bottom:6px;}
 .title-row h2{margin-bottom:0;}
-.product-logo{width:40px; height:40px; border-radius:11px; object-fit:contain; flex:none; box-shadow:0 4px 14px rgba(0,0,0,0.35); transition:transform 0.2s ease;}
-.title-row:hover .product-logo{transform:rotate(-4deg) scale(1.04);}
-.product-logo-sm{width:26px; height:26px; border-radius:8px; margin-bottom:8px;}
-.product-logo-xs{width:18px; height:18px; border-radius:5px; flex:none;}
+/* Official AIESEC program marks are horizontal wordmarks (white ink, transparent
+   background) — size by height and let width follow, don't force a square crop. */
+.product-logo{height:30px; width:auto; max-width:140px; object-fit:contain; flex:none; filter:drop-shadow(0 3px 10px rgba(0,0,0,0.35)); transition:transform 0.2s ease;}
+.title-row:hover .product-logo{transform:scale(1.04);}
+.product-logo-sm{height:20px; width:auto; max-width:100px; margin-bottom:8px; filter:drop-shadow(0 2px 6px rgba(0,0,0,0.3));}
+.product-logo-xs{height:15px; width:auto; max-width:72px; flex:none;}
 .chip-emoji{font-size:13px;}
 .tile-top{display:flex;}
 .lc-logo-badge{width:22px; height:22px; border-radius:50%; object-fit:cover; flex:none;}
