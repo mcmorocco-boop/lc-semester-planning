@@ -115,17 +115,17 @@
 
   // Monthly stacked columns.
   function stackedCols(series, opts){
-    opts = opts||{};
+    opts = opts||{}; const COLS = opts.cols || MONTHS;
     const W=560,H=230, l=44, r=12, t=14, b=28;
-    const totals = MONTHS.map((_,i)=> series.reduce((a,sr)=>a+num(sr.values[i]),0));
+    const totals = COLS.map((_,i)=> series.reduce((a,sr)=>a+num(sr.values[i]),0));
     const max = niceMax(Math.max(1,...totals));
-    const slot = (W-l-r)/MONTHS.length, bw = Math.min(26, slot*0.62);
+    const slot = (W-l-r)/COLS.length, bw = Math.min(26, slot*0.62);
     const y = v => t + (1-v/max)*(H-t-b);
     const svg = svgRoot(W,H,opts.label);
     [0,0.5,1].forEach(f=>{ const gy=y(max*f); svg.appendChild(s('line',{x1:l,y1:gy,x2:W-r,y2:gy,stroke:C.grid})); svg.appendChild(txt(l-8,gy,fmt(max*f),{anchor:'end',size:10,fill:C.t3,base:'middle'})); });
-    MONTHS.forEach((m,i)=>{
+    COLS.forEach((m,i)=>{
       const cx = l + slot*i + slot/2; let acc = 0;
-      svg.appendChild(txt(cx,H-8,m,{anchor:'middle',size:10,fill:C.t3}));
+      if(!opts.labelEvery || i%opts.labelEvery===0) svg.appendChild(txt(cx,H-8,opts.colLabel?opts.colLabel(m,i):m,{anchor:opts.labelEvery?'start':'middle',size:10,fill:C.t3}));
       const segs = series.map(sr=>({sr, v:num(sr.values[i])})).filter(z=>z.v>0);
       segs.forEach((z,si)=>{
         const y1 = y(acc+z.v), y0 = y(acc); const h = Math.max(0, y0-y1-(si<segs.length-1?2:0));
@@ -136,7 +136,7 @@
       });
       if(totals[i]) svg.appendChild(txt(cx, y(totals[i])-5, fmt(totals[i]), {anchor:'middle', size:9.5, fill:C.t2}));
       const hit = s('rect',{x:l+slot*i, y:t, width:slot, height:H-t-b, fill:'transparent'});
-      hover(hit, ()=> `<b>${m}</b> · total <b>${fmt(totals[i])}</b>`+series.map(sr=>`<br>${sw(sr.color)}${sr.name}: ${fmt(num(sr.values[i]))}`).join(''));
+      hover(hit, ()=> `<b>${opts.tipLabel?opts.tipLabel(m,i):m}</b> · total <b>${fmt(totals[i])}</b>`+series.map(sr=>`<br>${sw(sr.color)}${sr.name}: ${fmt(num(sr.values[i]))}`).join(''));
       svg.appendChild(hit);
     });
     return svg;
@@ -502,7 +502,7 @@
           table:{head:['Month','Deadlines'], rows:MONTHS.map((m,i)=>[m,due[i]])}})); }
     }
     // timelines → activity load per month
-    const tlIds = ['lc_timeline','experiences_timeline'].concat((typeof LCVP_ROLES!=='undefined'?LCVP_ROLES:[]).map(r=>'jd_'+r.id));
+    const tlIds = ['experiences_timeline'].concat((typeof LCVP_ROLES!=='undefined'?LCVP_ROLES:[]).map(r=>'jd_'+r.id));
     const load = MONTHS.map(()=>0); let tlRows = 0;
     tlIds.forEach(id=>{ const tl = D(id).timeline; if(!Array.isArray(tl)) return; tl.forEach(r=>{ if(!r) return; let any=false; MONTHS.forEach((m,i)=>{ if(r.cells && String(r.cells[m]||'').trim()){ load[i]++; any=true; } }); if(any) tlRows++; }); });
     if(sum(load)){ const pk = load.indexOf(Math.max(...load));
@@ -510,6 +510,20 @@
         takeaway:`Combined LC timeline, experiences timeline and every JD: ${MONTHS[pk]} is the heaviest month (${load[pk]} activities).`,
         chart: stackedCols([{name:'Planned activities',color:C.b,values:load}],{label:'Planned activities per month'}),
         table:{head:['Month','Activities'], rows:MONTHS.map((m,i)=>[m,load[i]])}})); }
+    // LC Timeline (week-based, one part per function)
+    if(typeof TIMELINE_FUNCTIONS!=='undefined' && typeof TIMELINE_WEEKS!=='undefined'){
+      const fnRows = TIMELINE_FUNCTIONS.map(fn=>{ const plan = D('lc_timeline__'+fn.id).plan; const acts = Array.isArray(plan) ? plan.filter(a=>a && a.label && (a.weeks||[]).length) : []; return {fn, acts}; });
+      const perWeek = TIMELINE_WEEKS.map((_,i)=> sum(fnRows.map(r=> r.acts.filter(a=>a.weeks.includes(i)).length)));
+      const totalActs = sum(fnRows.map(r=>r.acts.length));
+      if(totalActs){
+        const pk = perWeek.indexOf(Math.max(...perWeek));
+        const empty = fnRows.filter(r=>!r.acts.length).map(r=>r.fn.label);
+        sCards.push(card({title:'LC Timeline — weekly load', badge: totalActs+' activities', wide:true,
+          takeaway:`Busiest week: ${TIMELINE_WEEKS[pk].month} ${TIMELINE_WEEKS[pk].week} (${perWeek[pk]} activities running).` + (empty.length? ` Not planned yet: ${empty.join(', ')}.` : ' Every function has planned its timeline.'),
+          chart: stackedCols([{name:'Activities running',color:C.a,values:perWeek}], {cols:TIMELINE_WEEKS.map(w=>w.label), labelEvery:4, colLabel:(m)=>m.slice(0,3), tipLabel:(m,i)=>TIMELINE_WEEKS[i].month+' '+TIMELINE_WEEKS[i].week, label:'Activities running per week'}),
+          table:{head:['Function','Activities','Weeks covered'], rows:fnRows.map(r=>[r.fn.label, r.acts.length, new Set(r.acts.flatMap(a=>a.weeks)).size])}}));
+      }
+    }
     if(!sCards.length) sCards.push(card({title:'Strategy & execution', wide:true, empty:'No strategies or timelines yet. Each LCVP writes focuses → KPIs → tactics in their Strategy page.', go:go('strategy_ogv'), goLabel:'Open oGV strategy'}));
     root.appendChild(grid(sCards));
 

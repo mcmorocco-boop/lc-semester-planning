@@ -21,6 +21,21 @@ const ROLE_LABEL = Object.fromEntries(ROLES.map(r=>[r.id,r.label]));
 
 const MONTHS_12 = ['Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec','Jan'];
 
+// Week calendar shared by the Entity Timeline and the LC Timeline (Dec W1 … Jun W4).
+const TIMELINE_MONTHS = ['December','January','February','March','April','May','June'];
+const TIMELINE_WEEKS = TIMELINE_MONTHS.flatMap(m=>['W1','W2','W3','W4'].map(w=>({month:m, week:w, label:m.slice(0,3)+' '+w})));
+// One LC Timeline part per function; owner = who can edit it ('ogt' = oGTa or oGTe seat).
+const TIMELINE_FUNCTIONS = [
+  {id:'lc',    label:'LC-wide (LCP)',  owner:'lcp',   hint:'LC-wide moments: conferences, EB spaces, recruitment, key deadlines'},
+  {id:'ogv',   label:'oGV',            owner:'ogv',   hint:'oGV activities across the term'},
+  {id:'ogt',   label:'oGT',            owner:'ogt',   hint:'oGTa / oGTe activities across the term'},
+  {id:'icx',   label:'iCX',            owner:'icx',   hint:'iGV / iGTa / iGTe activities across the term'},
+  {id:'mkt',   label:'MKT',            owner:'mkt',   hint:'Campaigns, events and attraction pushes'},
+  {id:'tm',    label:'TM&IM',          owner:'tmim',  hint:'Membership touchpoints, education, recruitment rounds'},
+  {id:'fl',    label:'F&L',            owner:'fl',    hint:'Finance & legal deadlines and checkpoints'},
+  {id:'bdewa', label:'BD&EwA',         owner:'bdewa', hint:'Partner pipeline moments and EwA events'},
+];
+
 const EXCHANGE_FUNNEL = [
   {key:'applicants', label:'Applicants'},
   {key:'accepted',    label:'Accepted'},
@@ -245,9 +260,11 @@ const MODULES = [
       columns:[{key:'synergy',label:'Synergy',type:'text'},{key:'date',label:'Date',type:'text'},{key:'topic',label:'Topic',type:'text'},{key:'notes',label:'Notes',type:'text'}]},
   ]},
 
-  {id:'lc_timeline', label:'LC Timeline', emoji:'📅', group:'comms', owner:'any', fields:[
-    {key:'timeline', label:'Term timeline — LCP in synergy with the EB', type:'timeline', months:MONTHS_12, addLabel:'Add timeline row'},
-  ]},
+  {id:'lc_timeline', label:'LC Timeline', emoji:'📅', group:'comms', owner:'any',
+    intro:'Plan your LC\u2019s term week by week, on the same calendar as the Entity Timeline above. Each function fills its own part: add an activity, then click the weeks it runs in (click again to clear).',
+    parts: TIMELINE_FUNCTIONS.map(fn=>({id:fn.id, label:fn.label, owner:fn.owner, fields:[
+      {key:'plan', label:fn.hint, type:'weekplan', addLabel:'Add activity'},
+    ]}))},
 
   {id:'eb_activities', label:'EB Activities', emoji:'🧩', group:'comms', owner:'any', optional:true, fields:[
     {key:'activities', label:'EB space activities', type:'table', addLabel:'Add activity',

@@ -396,7 +396,7 @@ function scheduleNavRefresh(){
 
 /* ============================= MODULE PAGE ============================= */
 function renderModulePage(main, mod){
-  const panel = el('div',{class:'panel'});
+  const panel = el('div',{class:'panel'+(mod.id==='lc_timeline'?' panel-wide':'')});
   const eyebrowText = mod.day===1 ? 'Day 1 — Identity, Vision & Direction'
     : mod.day===3 ? 'Day 3 — Culture, Routines & Timeline'
     : 'Day 2 — '+(PILLAR_LABEL[mod.pillar]||mod.pillar);
@@ -413,6 +413,7 @@ function renderModulePage(main, mod){
   if(mod.day===2 && NATIONAL_DIRECTION.byPillar[mod.pillar]) panel.appendChild(nationalDirectionBox(mod.pillar));
   if(mod.refList) panel.appendChild(jdReferenceBox(mod.refTitle||'Reference', mod.refList));
   if(mod.topicList) panel.appendChild(jdReferenceBox(mod.topicTitle||'Reference', mod.topicList));
+  if(mod.id==='lc_timeline' && typeof ENTITY_TIMELINE!=='undefined') panel.appendChild(entityTimelineBox());
 
   const parts = mod.parts || [Object.assign({id:'main', owner:mod.owner, instancing:mod.instancing, roles:mod.roles, fields:mod.fields, label:null}, {})];
   parts.forEach(part=>{
@@ -461,6 +462,7 @@ function canEditPart(part){
   if(part.instancing==='perRole') return true; // everyone edits their own row
   const mine = (STATE.roles && STATE.roles.length) ? STATE.roles : [STATE.role];
   if(part.owner==='mogx') return MOGX_ROLES.some(r=>mine.includes(r));
+  if(part.owner==='ogt') return mine.includes('ogta') || mine.includes('ogte');
   return part.owner==='any' || mine.includes(part.owner);
 }
 
@@ -481,7 +483,7 @@ function renderPart(panel, modId, part){
   const data = sectionData(storageId);
   const editable = canEditPart(part);
   if(!editable){
-    const ownerLabel = part.owner==='any' ? 'any EB member' : part.owner==='mogx' ? 'oGV, oGTa, oGTe or MKT' : ROLE_LABEL[part.owner];
+    const ownerLabel = part.owner==='any' ? 'any EB member' : part.owner==='mogx' ? 'oGV, oGTa, oGTe or MKT' : part.owner==='ogt' ? 'LCVP oGT' : ROLE_LABEL[part.owner];
     panel.appendChild(el('p',{class:'view-note'},['View only — edited by '+ownerLabel+'.']));
   }
   renderFields(panel, part.fields, data, (k,v)=>{ data[k]=v; if(editable) saveSection(storageId, data); }, !editable);
@@ -807,6 +809,7 @@ function renderField(f, data, onSet, readOnly){
     case 'funnel': return funnelField(f, v||{}, nv=>onSet(f.key,nv), readOnly);
     case 'timeline': return timelineField(f, v||[], nv=>onSet(f.key,nv), readOnly);
     case 'focusplan': return focusPlanField(f, v||[], nv=>onSet(f.key,nv), readOnly);
+    case 'weekplan': return weekPlanField(f, v||[], nv=>onSet(f.key,nv), readOnly);
     default: return el('div',{});
   }
 }
@@ -958,6 +961,92 @@ function timelineField(f, rows, cb, ro){
   scroller.appendChild(table);
   wrap.appendChild(scroller);
   if(!ro) wrap.appendChild(el('button',{class:'btn-add', onclick:()=>{ data.push({label:'',cells:{}}); cb(data.slice()); redraw(); }},['+ '+(f.addLabel||'Add row')]));
+  return wrap;
+}
+
+
+/* ============================= WEEK TIMELINES ============================= */
+// Shared header (month row + W1..W4 row) for the Entity Timeline and the LC Timeline grids.
+function weekHeaderRows(firstLabel){
+  const months = el('tr',{class:'wk-months'},[el('th',{class:'wk-first', rowspan:'2'},[firstLabel])]);
+  TIMELINE_MONTHS.forEach(m=> months.appendChild(el('th',{colspan:'4', class:'wk-month'},[m])));
+  const weeks = el('tr',{class:'wk-weeks'});
+  TIMELINE_WEEKS.forEach((w,i)=> weeks.appendChild(el('th',{class:'wk-w'+(i%4===0?' wk-mstart':'')},[w.week])));
+  return [months, weeks];
+}
+function entityTimelineBox(){
+  const et = ENTITY_TIMELINE;
+  const box = el('details',{class:'nd-ref et-box', open:''});
+  box.appendChild(el('summary',{},['🗓️ '+et.title+' — plan around these national moments'+(et.status==='draft'?' (draft, will be updated)':'')]));
+  const body = el('div',{class:'nd-ref-body'});
+  const legend = el('div',{class:'et-legend'},[
+    el('span',{},[el('i',{class:'et-sw', style:'background:#00ff00'}),'start']),
+    el('span',{},[el('i',{class:'et-sw', style:'background:#ff0000'}),'deadline']),
+  ]);
+  Object.keys(et.groups).forEach(g=> legend.appendChild(el('span',{},[el('i',{class:'et-sw', style:'background:'+et.groups[g]}), g])));
+  body.appendChild(legend);
+  const scroller = el('div',{class:'table-scroll wk-scroll'});
+  const table = el('table',{class:'wk-table et-table'});
+  weekHeaderRows('National activity').forEach(r=>table.appendChild(r));
+  let lastGroup = null;
+  et.items.forEach(it=>{
+    if(it.group!==lastGroup){
+      lastGroup = it.group;
+      table.appendChild(el('tr',{class:'wk-group'},[el('td',{colspan:String(TIMELINE_WEEKS.length+1), style:'--g:'+(et.groups[it.group]||'#888')},[it.group])]));
+    }
+    const tr = el('tr',{},[el('td',{class:'wk-first'},[it.label])]);
+    TIMELINE_WEEKS.forEach((w,i)=>{
+      const c = it.cells[i];
+      const td = el('td',{class:'wk-cell'+(i%4===0?' wk-mstart':''), title: c ? it.label+' — '+w.month+' '+w.week : ''});
+      if(c) td.appendChild(el('span',{class:'wk-fill', style:'background:'+c}));
+      tr.appendChild(td);
+    });
+    table.appendChild(tr);
+  });
+  scroller.appendChild(table);
+  body.appendChild(scroller);
+  body.appendChild(el('p',{class:'et-note'},['Updated '+et.updated+'. The MC updates this as the entity timeline is finalised.']));
+  box.appendChild(body);
+  return box;
+}
+// Week-by-week plan: rows of {label, weeks:[index…]}; click a week to toggle it.
+function weekPlanField(f, rowsIn, cb, ro){
+  const rows = (Array.isArray(rowsIn) ? rowsIn : []).map(r=>({label:r.label||'', weeks:Array.isArray(r.weeks)? r.weeks.slice() : []}));
+  const wrap = el('div',{class:'field field-wide'},[el('label',{},[f.label])]);
+  const scroller = el('div',{class:'table-scroll wk-scroll'});
+  const table = el('table',{class:'wk-table'});
+  function emit(){ cb(rows.map(r=>({label:r.label, weeks:r.weeks.slice().sort((a,b)=>a-b)}))); }
+  function redraw(){
+    table.innerHTML = '';
+    weekHeaderRows('Activity').forEach(r=>table.appendChild(r));
+    if(!rows.length){
+      table.appendChild(el('tr',{},[el('td',{class:'wk-empty', colspan:String(TIMELINE_WEEKS.length+1)},[ro ? 'Nothing planned here yet.' : 'No activities yet — add one below, then click the weeks it runs in.'])]));
+    }
+    rows.forEach((row,ri)=>{
+      const first = el('td',{class:'wk-first'});
+      const inp = el('input',{type:'text', value:row.label, placeholder:'Activity name'}); inp.disabled = !!ro;
+      inp.addEventListener('input', ()=>{ row.label = inp.value; emit(); });
+      first.appendChild(inp);
+      if(!ro) first.appendChild(el('button',{class:'icon-btn wk-del', title:'Remove activity', onclick:()=>{ rows.splice(ri,1); emit(); redraw(); }},['✕']));
+      const tr = el('tr',{},[first]);
+      TIMELINE_WEEKS.forEach((w,i)=>{
+        const on = row.weeks.includes(i);
+        const td = el('td',{class:'wk-cell'+(i%4===0?' wk-mstart':'')+(on?' on':'')+(ro?'':' wk-click'), title: w.month+' '+w.week});
+        if(on) td.appendChild(el('span',{class:'wk-fill wk-fill-lc'}));
+        if(!ro) td.addEventListener('click', ()=>{
+          const k = row.weeks.indexOf(i);
+          if(k>=0) row.weeks.splice(k,1); else row.weeks.push(i);
+          emit(); redraw();
+        });
+        tr.appendChild(td);
+      });
+      table.appendChild(tr);
+    });
+  }
+  redraw();
+  scroller.appendChild(table);
+  wrap.appendChild(scroller);
+  if(!ro) wrap.appendChild(el('button',{class:'btn-add', onclick:()=>{ rows.push({label:'', weeks:[]}); emit(); redraw(); const inputs = table.querySelectorAll('.wk-first input'); if(inputs.length) inputs[inputs.length-1].focus(); }},['+ '+(f.addLabel||'Add activity')]));
   return wrap;
 }
 
