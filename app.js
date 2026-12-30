@@ -74,7 +74,7 @@ function renderGate(){
   const root = document.getElementById('app');
   root.innerHTML = '';
   const card = el('div',{class:'gate-card'},[
-    el('img',{src:'mc-logo.jpg', alt:'AIESEC in Morocco'}),
+    el('img',{src:'haki-logo.svg', alt:'AIESEC in Morocco'}),
     el('h1',{},['LC Semester Planning']),
     el('p',{class:'tag'},["Enter your LC's password to start planning the term with your EB."]),
   ]);
@@ -101,7 +101,7 @@ function renderRolePicker(){
   root.innerHTML = '';
   const a = readAuth();
   const wrap = el('div',{class:'mode-wrap'},[
-    el('img',{src:'mc-logo.jpg', alt:'AIESEC in Morocco'}),
+    el('img',{src:'haki-logo.svg', alt:'AIESEC in Morocco'}),
     el('h1',{},['Welcome, LC '+(a.lc||'')+'.']),
     el('p',{class:'tag'},['Who are you on this EB? This decides which sections you can edit — everyone can still read the rest.']),
   ]);
@@ -148,7 +148,7 @@ function renderShell(){
   const root = document.getElementById('app');
   root.innerHTML = '';
   const rail = el('div',{class:'rail'});
-  rail.appendChild(el('div',{class:'brand'},[el('img',{src:'mc-logo.jpg',alt:''}), el('div',{},[el('div',{class:'name'},['LC Semester Planning']), el('div',{class:'sub'},['AIESEC in Morocco'])])]));
+  rail.appendChild(el('div',{class:'brand'},[el('img',{src:'haki-logo.svg',alt:''}), el('div',{},[el('div',{class:'name'},['LC Semester Planning']), el('div',{class:'sub'},['AIESEC in Morocco'])])]));
   rail.appendChild(el('div',{class:'role-pill'},[
     lcLogo(STATE.lc, 'lc-logo-badge'),
     el('span',{},[(STATE.kind==='mc'?'MC · ':'LC ')+STATE.lc+' · '+ROLE_LABEL[STATE.role]]),
