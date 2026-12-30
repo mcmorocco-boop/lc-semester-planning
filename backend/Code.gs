@@ -25,6 +25,46 @@ const DATA_COLS = 10;         // up to 10 chunks ≈ 450,000 characters per sect
 const DEFAULT_TOOL = 'nlc';   // this site's own tool id in the shared Sections sheet
 const SECTION_HEAD = ['Key','Tool','LC','Module','Status','Updated','Submitted','Updated by'];
 
+/* ================= EB roster (who may log in for an LC) =================
+ * LC logins need the person's full name as written in the national contact
+ * list. The list is read live (cached 10 minutes) from the National Contact
+ * List: tab "EBs 27.28" (LCVPs, in blocks per function) and tab
+ * "Presidents 27.28" (LCPs). Override with Config keys roster_sheet_id,
+ * roster_eb_tab, roster_lcp_tab. Matching ignores case, accents and extra
+ * spaces, nothing else. */
+const ROSTER_DEFAULT = {id:'1boKrLwalWMgUuajLSnbIjTNwIeE3aAaugKZfb5vGMrU', eb:'EBs 27.28', lcp:'Presidents 27.28'};
+const LC_ALIASES = {'marrakesh':'Marrakech', 'tanger':'Tangier'};
+const ROLES_BY_BLOCK = {ogv:['ogv'], ogt:['ogta','ogte'], igv:['icx'], icx:['icx'], mkt:['mkt'], tm:['tmim'], finance:['fl'], 'f&l':['fl'], 'bd&ewa':['bdewa']};
+function normName(s){ return String(s||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/\s+/g,' ').trim(); }
+function cleanName(s){ return String(s||'').replace(/\s+/g,' ').trim(); }
+function canonLc(s){ const t=String(s||'').trim().toLowerCase(); if(LC_ALIASES[t]) return LC_ALIASES[t]; return LCS.find(l=>l.toLowerCase()===t)||null; }
+function parseRoster(ebRows, lcpRows){
+  const map = {};
+  const add = (lc, name, roles)=>{ const k = lc+'|'+normName(name); if(!map[k]) map[k] = {lc, name:cleanName(name), roles:[]}; roles.forEach(r=>{ if(map[k].roles.indexOf(r)<0) map[k].roles.push(r); }); };
+  (lcpRows||[]).forEach(r=>{ const lc = canonLc(r[1]); if(lc && cleanName(r[2])) add(lc, r[2], ['lcp']); });
+  let block = null, skipNextHeader = false;
+  (ebRows||[]).forEach(r=>{
+    const b = String(r[1]||'').trim(); if(!b) return;
+    if(/^bd\s*&\s*ewa$/i.test(b)){ block = 'bd&ewa'; skipNextHeader = true; return; }
+    if(/^vice[\s-]*presidents?\b/i.test(b)){ if(skipNextHeader){ skipNextHeader = false; return; } block = b.split(/\s+/).pop().toLowerCase(); return; }
+    const lc = canonLc(b), name = cleanName(r[2]);
+    if(lc && name && ROLES_BY_BLOCK[block]) add(lc, name, ROLES_BY_BLOCK[block]);
+  });
+  return Object.keys(map).map(k=>map[k]);
+}
+function roster(){
+  const cache = CacheService.getScriptCache();
+  const hit = cache.get('roster_v1'); if(hit) return JSON.parse(hit);
+  const c = config();
+  const ss = SpreadsheetApp.openById(String(c.roster_sheet_id||ROSTER_DEFAULT.id).trim());
+  const tab = n => { const sh = ss.getSheetByName(n); if(!sh) throw new Error('roster_tab_missing: '+n); return sh.getDataRange().getValues(); };
+  const list = parseRoster(tab(String(c.roster_eb_tab||ROSTER_DEFAULT.eb).trim()), tab(String(c.roster_lcp_tab||ROSTER_DEFAULT.lcp).trim()));
+  cache.put('roster_v1', JSON.stringify(list), 600);
+  return list;
+}
+// Run from the editor after the contact list changes, to drop the 10-minute cache.
+function refreshRoster(){ CacheService.getScriptCache().remove('roster_v1'); return roster().length + ' EB members loaded'; }
+
 /* ================= setup (run once) ================= */
 function setup(){
   const ss = SpreadsheetApp.getActiveSpreadsheet();
@@ -111,8 +151,8 @@ function sign(payload, secret){
   const raw = Utilities.computeHmacSha256Signature(payload, String(secret));
   return Utilities.base64EncodeWebSafe(raw).replace(/=+$/,'');
 }
-function makeToken(kind, lc, c){
-  const payload = kind + '|' + (lc||'');
+function makeToken(kind, lc, c, name){
+  const payload = kind + '|' + (lc||'') + (name ? '|' + name : '');
   return Utilities.base64EncodeWebSafe(payload).replace(/=+$/,'') + '.' + sign(payload, c.secret);
 }
 function readToken(token, c){
@@ -120,8 +160,8 @@ function readToken(token, c){
   const [p, sig] = token.split('.');
   const payload = Utilities.newBlob(Utilities.base64DecodeWebSafe(p + '==='.slice((p.length+3)%4))).getDataAsString();
   if(sign(payload, c.secret) !== sig) throw new Error('not_logged_in');
-  const [kind, lc] = payload.split('|');
-  return {kind, lc};
+  const parts = payload.split('|');
+  return {kind:parts[0], lc:parts[1], name:parts.slice(2).join('|')||null};
 }
 
 function login(req){
@@ -131,7 +171,14 @@ function login(req){
   if(String(c.mc_password||'').trim().toLowerCase() === pw) return {ok:true, kind:'mc', lc:null, token:makeToken('mc','',c), deadline:deadlineIso(c)};
   const rows = SpreadsheetApp.getActive().getSheetByName('Passwords').getDataRange().getValues().slice(1);
   for(const [lc, p] of rows){
-    if(lc && String(p).trim().toLowerCase() === pw) return {ok:true, kind:'lc', lc:String(lc), token:makeToken('lc',String(lc),c), deadline:deadlineIso(c)};
+    if(lc && String(p).trim().toLowerCase() === pw){
+      const want = normName(req.name);
+      if(!want) return {ok:false, error:'name_required', lc:String(lc)};
+      let list; try{ list = roster(); }catch(err){ return {ok:false, error:'roster_unavailable', detail:String(err && err.message || err)}; }
+      const me = list.find(x=> x.lc===String(lc) && normName(x.name)===want);
+      if(!me) return {ok:false, error:'name_not_found', lc:String(lc)};
+      return {ok:true, kind:'lc', lc:String(lc), name:me.name, roles:me.roles, token:makeToken('lc',String(lc),c,me.name), deadline:deadlineIso(c)};
+    }
   }
   return {ok:false, error:'wrong_password'};
 }
@@ -192,7 +239,7 @@ function save(req){
     let status = 'in_progress', submitted = '';
     if(row > 0){ const prev = sh.getRange(row,5,1,2).getValues()[0]; status = prev[0]||status; submitted = prev[1]||''; }
     else row = sh.getLastRow()+1;
-    sh.getRange(row,1,1,SECTION_HEAD.length+DATA_COLS).setValues([[key, tool, lc, req.module, status, now, submitted, req.by||who.kind].concat(chunks)]);
+    sh.getRange(row,1,1,SECTION_HEAD.length+DATA_COLS).setValues([[key, tool, lc, req.module, status, now, submitted, who.name||req.by||who.kind].concat(chunks)]);
     return {ok:true, updated: now.toISOString(), status};
   } finally { lock.releaseLock(); }
 }
