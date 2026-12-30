@@ -138,6 +138,16 @@ async function boot(){
   const a = readAuth();
   if(!a || !a.kind){ renderGate(); return; }
   if(a.kind==='lc' && !a.lc){ renderGate(); return; }
+  // MC goes straight to the MC Overview: it can't edit LC sections, so no role,
+  // name or LC to pick. LC switching happens in the MC Overview dropdown.
+  if(a.kind==='mc'){
+    const fixed = Object.assign({}, a, {role:a.role||'lcp', name:a.name||'MC', lc:a.lc||LCS[0]});
+    if(fixed.role!==a.role || fixed.name!==a.name || fixed.lc!==a.lc) writeAuth(fixed);
+    STATE.lc = fixed.lc; STATE.role = fixed.role; STATE.kind = 'mc'; STATE.name = fixed.name;
+    STATE.sections = await window.SYNC.loadAll(STATE.lc);
+    renderShell();
+    return;
+  }
   if(!a.role || !a.name){ renderRolePicker(); return; }
   STATE.lc = a.lc; STATE.role = a.role; STATE.kind = a.kind; STATE.name = a.name;
   STATE.sections = await window.SYNC.loadAll(STATE.lc);
@@ -151,8 +161,8 @@ function renderShell(){
   rail.appendChild(el('div',{class:'brand'},[el('img',{src:'haki-logo.svg',alt:''}), el('div',{},[el('div',{class:'name'},['LC Semester Planning']), el('div',{class:'sub'},['AIESEC in Morocco'])])]));
   rail.appendChild(el('div',{class:'role-pill'},[
     lcLogo(STATE.lc, 'lc-logo-badge'),
-    el('span',{},[(STATE.kind==='mc'?'MC · ':'LC ')+STATE.lc+' · '+ROLE_LABEL[STATE.role]]),
-    el('button',{onclick:()=>{ window.SYNC.clearAuth(); boot(); }},['switch']),
+    el('span',{},[STATE.kind==='mc' ? 'MC · viewing '+STATE.lc : 'LC '+STATE.lc+' · '+ROLE_LABEL[STATE.role]]),
+    el('button',{onclick:()=>{ window.SYNC.clearAuth(); currentModuleId=null; boot(); }},[STATE.kind==='mc' ? 'sign out' : 'switch']),
   ]));
   const overall = overallProgress();
   if(overall){
