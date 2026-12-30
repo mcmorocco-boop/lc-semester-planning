@@ -498,7 +498,7 @@ function renderOpsFocusAggregate(panel, rows){
   const pts = products.map(p=>{
     const impacts=[], efforts=[];
     rows.forEach(r=>{
-      const row = r.data && r.data.scores && r.data.scores[p];
+      const row = r.data && r.data.scores && (r.data.scores[slug(p)] || r.data.scores[p]);
       if(!row) return;
       const nums = k=>Number(row[k]); 
       const imp = avg([nums('profit'),nums('marketReach'),nums('marketShare'),nums('lifecycle')]);
@@ -545,7 +545,7 @@ function quadrantChart(pts){
 function renderBattlesAggregate(panel, rows){
   const cats = ['Membership','Exchange','F&L','Ecosystem','Data'];
   const agg = cats.map(c=>{
-    const vals = rows.map(r=> r.data && r.data.scores && r.data.scores[c] && Number(r.data.scores[c].score)).filter(v=>typeof v==='number'&&!isNaN(v));
+    const vals = rows.map(r=>{ const sc = r.data && r.data.scores && (r.data.scores[slug(c)] || r.data.scores[c]); return sc && sc.score!=null && sc.score!=='' ? Number(sc.score) : NaN; }).filter(v=>typeof v==='number'&&!isNaN(v));
     return {category:c, score:avg(vals), n:vals.length};
   }).sort((a,b)=>b.score-a.score);
   const box = el('div',{class:'block'},[el('div',{class:'block-title'},['Ranked battles — averaged across '+rows.filter(r=>r.data&&r.data.scores).length+' EB members'])]);
@@ -588,6 +588,12 @@ function renderDashboard(main){
   const members = sectionData('lc_overview').members;
   tiles.appendChild(statTile('#Members goal', members||'—',''));
   panel.appendChild(tiles);
+
+  // Live analytics of everything planned so far (dash.js).
+  if(window.PlanViz){
+    try{ window.PlanViz.render(panel, {sectionData, moduleStorageIds, moduleById, openModule}); }
+    catch(e){ console.error('Plan analytics failed', e); }
+  }
 
   panel.appendChild(el('div',{class:'block-title'},['Section completion — '+sectionCompletion(STATE.sections).done+'/'+sectionCompletion(STATE.sections).total+' done']));
   const grid = el('div',{class:'progress-grid'});
