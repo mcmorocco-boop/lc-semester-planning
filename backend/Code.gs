@@ -122,7 +122,7 @@ function doPost(e){
   let req = {};
   try{ req = JSON.parse(e.postData.contents || '{}'); }catch(err){ return json({ok:false, error:'bad_request'}); }
   try{
-    const handlers = {login, load, save, submit, feedback, overview, tr_load, tr_save, tr_photo, tr_done, tr_photo_get};
+    const handlers = {login, load, save, submit, feedback, overview, tr_load, tr_save, tr_photo, tr_done, tr_photo_get, pp_load, pp_save, pp_photo, pp_done};
     const h = handlers[req.action];
     if(!h) return json({ok:false, error:'unknown_action'});
     return json(h(req));
@@ -383,3 +383,76 @@ function tr_done(req){
 }
 // Run once from the editor to create the three tabs ahead of time (optional — they are created on first use).
 function setupTransitions(){ trSheet('Transitions',TR_HEAD); trSheet('Checkouts',PH_HEAD); trSheet('TransitionOutputs',OUT_HEAD); return 'ok'; }
+
+
+/* ================= Pre-Planning (lc-prereplanning) =================
+ * Same passwords and chunking as the transition. Every seat saves its own row in
+ * "PrePlanning" (Key = LC|role); the shared EB Identity page is the row LC|eb_identity.
+ * Done needs ONE photo of the whole EB together, shared by the LC (Checkouts, key pp|LC|eb).
+ * LCVP analyses are written to "PrePlanningOutputs" per seat; the LCP's row there is the
+ * LC-wide analysis, written only once every seat (minus seats the LCP marked vacant) is done.
+ */
+const PP_ROLES = ['lcp','ogv','ogt','icx','mkt','tm','fnl','bd'];
+function ppAuth(req, allowShared){
+  const ok = PP_ROLES.indexOf(req.role) >= 0 || (allowShared && req.role === 'eb_identity');
+  const a = trAuth(Object.assign({}, req, {role:'ogv'}));     // password + LC check
+  if(!ok) throw new Error('bad_role');
+  return {lc:a.lc, role:req.role, key:a.lc + '|' + req.role, photoKey:'pp|' + a.lc + '|eb'};
+}
+function ppRows(lc){
+  const sh = trSheet('PrePlanning', TR_HEAD); const n = sh.getLastRow(); const out = {};
+  if(n < 2) return out;
+  sh.getRange(2,1,n-1,TR_HEAD.length).getValues().forEach(r=>{ if(r[1]===lc) out[r[2]] = {status:r[3]||'draft', updated:iso(r[4]), doneAt:iso(r[5])}; });
+  return out;
+}
+function pp_load(req){
+  const a = ppAuth(req, false);
+  const sh = trSheet('PrePlanning', TR_HEAD);
+  const t = trRead(sh, TR_HEAD, a.key), eb = trRead(sh, TR_HEAD, a.lc + '|eb_identity');
+  const ph = trRead(trSheet('Checkouts',PH_HEAD), PH_HEAD, a.photoKey);
+  const out = trRead(trSheet('PrePlanningOutputs',OUT_HEAD), OUT_HEAD, a.key);
+  const parse = x => { try{ return x && x.text ? JSON.parse(x.text) : null; }catch(e){ return null; } };
+  return {ok:true, lc:a.lc, role:a.role, data:parse(t), eb:parse(eb),
+    status: t ? (t.r[3]||'draft') : 'draft', doneAt: t ? iso(t.r[5]) : null,
+    seats: ppRows(a.lc), photo: ph ? {uploaded: iso(ph.r[3])} : null,
+    output: parse(out), outputAt: out ? iso(out.r[3]) : null};
+}
+function pp_save(req){
+  const a = ppAuth(req, true);
+  const lock = LockService.getScriptLock(); lock.waitLock(20000);
+  try{
+    const sh = trSheet('PrePlanning', TR_HEAD); const t = trRead(sh, TR_HEAD, a.key);
+    const status = t ? (t.r[3]||'draft') : 'draft';
+    if(a.role !== 'eb_identity' && status !== 'draft') return {ok:false, error:'already_done', status};
+    const now = new Date();
+    trWrite(sh, TR_HEAD, t ? t.row : -1, [a.key, a.lc, a.role, a.role==='eb_identity' ? 'shared' : 'draft', now, ''], JSON.stringify(req.data||{}));
+    return {ok:true, updated: now.toISOString()};
+  } finally { lock.releaseLock(); }
+}
+function pp_photo(req){
+  const a = ppAuth(req, false);
+  const img = String(req.image||'');
+  if(!/^data:image\/(jpeg|png|webp);base64,/.test(img)) return {ok:false, error:'bad_image'};
+  const lock = LockService.getScriptLock(); lock.waitLock(20000);
+  try{
+    const sh = trSheet('Checkouts',PH_HEAD); const ph = trRead(sh, PH_HEAD, a.photoKey);
+    const now = new Date();
+    trWrite(sh, PH_HEAD, ph ? ph.row : -1, [a.photoKey, a.lc, 'eb (pre-planning)', now], img);
+    return {ok:true, uploaded: now.toISOString()};
+  } finally { lock.releaseLock(); }
+}
+function pp_done(req){
+  const a = ppAuth(req, false);
+  const lock = LockService.getScriptLock(); lock.waitLock(20000);
+  try{
+    const ph = trRead(trSheet('Checkouts',PH_HEAD), PH_HEAD, a.photoKey);
+    if(!ph || !ph.text) return {ok:false, error:'photo_required'};
+    const sh = trSheet('PrePlanning', TR_HEAD); const t = trRead(sh, TR_HEAD, a.key);
+    if(t && t.r[3] && t.r[3] !== 'draft') return {ok:true, status:t.r[3], doneAt: iso(t.r[5])};
+    const now = new Date();
+    const text = req.data ? JSON.stringify(req.data) : (t ? t.text : '{}');
+    trWrite(sh, TR_HEAD, t ? t.row : -1, [a.key, a.lc, a.role, 'done', now, now], text);
+    return {ok:true, status:'done', doneAt: now.toISOString(), seats: ppRows(a.lc)};
+  } finally { lock.releaseLock(); }
+}
+function setupPrePlanning(){ trSheet('PrePlanning',TR_HEAD); trSheet('PrePlanningOutputs',OUT_HEAD); trSheet('Checkouts',PH_HEAD); return 'ok'; }
