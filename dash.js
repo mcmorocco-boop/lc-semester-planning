@@ -145,7 +145,8 @@
   // Products × months heatmap, single hue.
   function heatmap(rows, opts){
     opts = opts||{};
-    const W=opts.wide?1120:560, l=opts.wide?60:52, t=6, cell=(W-l-6)/MONTHS.length, ch=opts.wide?30:24, H=t+rows.length*(ch+3)+22;
+    const cols = opts.cols || MONTHS;
+    const W=opts.wide?1120:560, l=opts.left||(opts.wide?60:52), t=6, cell=(W-l-6)/cols.length, ch=opts.wide?30:24, H=t+rows.length*(ch+3)+22;
     const max = Math.max(1, ...rows.flatMap(r=>r.values));
     const svg = svgRoot(W,H,opts.label);
     rows.forEach((r,ri)=>{
@@ -154,12 +155,12 @@
       r.values.forEach((v,ci)=>{
         const a = v ? 0.16 + 0.84*(v/max) : 0;
         const rect = s('rect',{x:l+ci*cell+1, y:y0, width:cell-2, height:ch, rx:4, fill: v ? `rgba(255,70,60,${a.toFixed(3)})` : 'rgba(255,255,255,0.035)'});
-        hover(rect, `<b>${r.label} · ${MONTHS[ci]}</b><br>${fmt(v)} ${opts.unit||''}`);
+        hover(rect, `<b>${r.label} · ${cols[ci]}</b><br>${fmt(v)} ${opts.unit||''}`);
         svg.appendChild(rect);
-        if(v && v/max>0.55) svg.appendChild(txt(l+ci*cell+cell/2, y0+ch/2, fmt(v), {anchor:'middle', size:9.5, fill:'#fff', weight:700, base:'middle'}));
+        if(v && (v/max>0.55 || opts.allLabels)) svg.appendChild(txt(l+ci*cell+cell/2, y0+ch/2, fmt(v), {anchor:'middle', size:9.5, fill:'#fff', weight:700, base:'middle'}));
       });
     });
-    MONTHS.forEach((m,ci)=> svg.appendChild(txt(l+ci*cell+cell/2, H-6, m, {anchor:'middle', size:10, fill:C.t3})));
+    cols.forEach((m,ci)=> svg.appendChild(txt(l+ci*cell+cell/2, H-6, m, {anchor:'middle', size:10, fill:C.t3})));
     return svg;
   }
 
@@ -246,7 +247,7 @@
     const root = h('div',{class:'pv-root'});
     root.appendChild(h('div',{class:'pv-intro'},[
       h('h2',{class:'pv-h2'},['Plan analytics']),
-      h('p',{},['Everything your EB has planned so far, turned into numbers and charts. It updates live as sections are filled — hover any mark for the exact value.']),
+      h('p',{},[ctx.introText || 'Everything your EB has planned so far, turned into numbers and charts. It updates live as sections are filled — hover any mark for the exact value.']),
     ]));
 
     /* ===== EXCHANGE ===== */
@@ -254,7 +255,7 @@
       const d = D(p.id), f = d.funnel || {};
       const apdMonthly = months12(f.approvals), reaMonthly = months12(f.realised);
       return Object.assign({}, p, {
-        apd: num(d.goalApd) || sum(apdMonthly), rea: num(d.goalRea) || sum(reaMonthly),
+        apd: sum(apdMonthly) || num(d.goalApd), rea: sum(reaMonthly) || num(d.goalRea),
         apdMonthly, reaMonthly,
         stages: ['applicants','accepted','approvals','realised','finished','complete'].map(k=> sum(months12(f[k]))),
         projects: Array.isArray(d.focusProjects) ? d.focusProjects : [], ir: Array.isArray(d.focusIR) ? d.focusIR : [],
@@ -515,5 +516,130 @@
     panel.appendChild(root);
   }
 
-  window.PlanViz = { render };
+
+  /* ---------------- per-LC summary numbers (for the MC overview) ---------------- */
+  function lcSummary(D, storage){
+    const ex = PRODUCTS.map(p=>{ const d=D(p.id), f=d.funnel||{}; const am=months12(f.approvals), rm=months12(f.realised);
+      return {label:p.label, fam:p.fam, apd:sum(am)||num(d.goalApd), rea:sum(rm)||num(d.goalRea), am, rm,
+        stages:['applicants','accepted','approvals','realised','finished','complete'].map(k=>sum(months12(f[k])))}; });
+    const mkt = D('goal_mkt'), suN = mkt.suByNature||{};
+    const su = sum(['gv','gta','gte','noPref'].flatMap(k=>months12(suN[k]))) || sum(months12((mkt.funnel||{}).su));
+    const fin = D('goal_finance');
+    const rev = sum(months12((fin.revenue||{}).total)), dm = sum(months12((fin.dmCosts||{}).total).map(v=>v+num(fin.fixedDM)));
+    const roles = (typeof ROLES!=='undefined') ? ROLES.map(r=>r.label) : [];
+    const hr = D('lc_structure').hr; const team = sum(roles.map(l=>{ const r=rowOf(hr,l)||{}; return num(r.teamLeader)+num(r.manager)+num(r.teamMember); }));
+    const members = num(D('lc_overview').members);
+    const seats = (typeof LCVP_ROLES!=='undefined'?LCVP_ROLES:[]).map(r=>'strategy_'+r.id).concat(['mogx_synergy']);
+    let focuses=0, tactics=0, dated=0, seatsWith=0;
+    seats.forEach(id=>{ const fp = Array.isArray(D(id).focusPlan)?D(id).focusPlan:[]; const f=fp.filter(x=>x&&x.name).length; if(f && id!=='mogx_synergy') seatsWith++; focuses+=f;
+      fp.forEach(x=>(x.kpis||[]).forEach(k=>(k.tactics||[]).forEach(t=>{ if(t&&t.text){ tactics++; if(t.ddl) dated++; } }))); });
+    const battleCats = ['Membership','Exchange','F&L','Ecosystem','Data'];
+    const battles = storage('lc_battles').filter(id=>id.includes('__scores__')).map(id=>D(id)).filter(d=>d.scores);
+    const bScores = battleCats.map(c=> battles.map(d=>{ const r=rowOf(d.scores,c); return r && r.score!=null && r.score!=='' ? Number(r.score) : NaN; }).filter(v=>!isNaN(v)));
+    const ops = storage('operations_focus').map(id=>D(id)).filter(d=>d.scores);
+    return {ex, apd:sum(ex.map(p=>p.apd)), rea:sum(ex.map(p=>p.rea)), su, rev, dm, team, members, focuses, tactics, dated, seatsWith, seatsTotal:seats.length-1, bScores, battleCats, ops};
+  }
+
+  function renderNational(host, ctx){
+    // ctx: {lcs, sectionsFor(lc) -> sections[], moduleStorageIds, moduleById, onPick(lc), bhag}
+    const storage = id => ctx.moduleStorageIds(ctx.moduleById(id));
+    const rows = ctx.lcs.map(lc=>{ const secs = ctx.sectionsFor(lc); const D = id=>{ const x=secs.find(z=>z.module===id); return (x&&x.data)||{}; }; return Object.assign({lc}, lcSummary(D, storage)); });
+    const root = h('div',{class:'pv-root'});
+    const totApd = sum(rows.map(r=>r.apd)), totRea = sum(rows.map(r=>r.rea));
+    root.appendChild(h('div',{class:'pv-intro'},[h('h2',{class:'pv-h2'},['National plan analytics']), h('p',{},['What every LC has planned, side by side. Pick an LC in the dropdown above to see its full dashboard.'])]));
+    const head = [{v:fmt(sum(rows.map(r=>r.su))), l:'Sign-ups planned'},{v:pct(totRea,totApd), l:'National APD→REA'},{v:fmt(sum(rows.map(r=>r.tactics))), l:'Tactics written'},{v:rows.filter(r=>r.apd||r.su||r.rev||r.focuses).length+' / '+rows.length, l:'LCs with numbers in'}];
+    root.appendChild(kpis(head));
+
+    const pick = lc => ctx.onPick && ctx.onPick(lc);
+    const anyEx = totApd || totRea;
+    root.appendChild(section('🌍 Exchange', 'Goals per LC, product mix and the national rhythm'));
+    const ec = [];
+    if(!anyEx) ec.push(card({title:'Exchange goals by LC', wide:true, empty:'No LC has set exchange goals yet. They appear here as soon as LCVPs fill their Numerical Goal Setting pages.'}));
+    else {
+      const sorted = rows.slice().sort((a,b)=>b.apd-a.apd);
+      const share = sorted[0].apd/totApd;
+      ec.push(card({title:'APD & REA goals by LC', badge: fmt(totApd)+' APD · '+fmt(totRea)+' REA',
+        takeaway:`${sorted[0].lc} plans the most (${fmt(sorted[0].apd)} APD, ${(share*100).toFixed(0)}% of the national total).` + (ctx.bhag ? ` Together the LCs cover ${pct(totApd, ctx.bhag)} of the ${fmt(ctx.bhag)} BHAG.` : ''),
+        legend: legend([{name:'#APD goal',color:C.a},{name:'#REA goal',color:C.b}]),
+        chart: hBars(sorted.map(r=>r.lc), [{name:'#APD goal',color:C.a,values:sorted.map(r=>r.apd)},{name:'#REA goal',color:C.b,values:sorted.map(r=>r.rea)}], {left:96,label:'APD and REA goals by LC'}),
+        table:{head:['LC','#APD','#REA','APD→REA'], rows:sorted.map(r=>[r.lc,r.apd,r.rea,pct(r.rea,r.apd)])}}));
+      const prodTot = PRODUCTS.map((p,i)=>({label:p.label, fam:p.fam, v:sum(rows.map(r=>r.ex[i].apd))}));
+      const topP = prodTot.slice().sort((a,b)=>b.v-a.v)[0];
+      ec.push(card({title:'National product mix', badge:'APD by product',
+        takeaway:`${topP.label} is the biggest product nationally (${pct(topP.v,totApd)} of planned APD).`,
+        legend: legend([{name:'GV',color:C.gv},{name:'GTa',color:C.gta},{name:'GTe',color:C.gte}]),
+        chart: hBars(prodTot.map(p=>p.label), [{name:'#APD goal',colors:prodTot.map(p=>C[p.fam]),values:prodTot.map(p=>p.v)}], {label:'APD goal by product, national'}),
+        table:{head:['Product','#APD'], rows:prodTot.map(p=>[p.label,p.v])}}));
+      ec.push(card({title:'APD goals — LC × product', wide:true, takeaway:'Each cell is an LC\u2019s APD goal for one product. Empty cells = nothing planned there yet.',
+        chart: heatmap(rows.map(r=>({label:r.lc, values:r.ex.map(p=>p.apd)})), {cols:PRODUCTS.map(p=>p.label), wide:true, left:100, allLabels:true, unit:'APD', label:'APD goal by LC and product'}),
+        table:{head:['LC'].concat(PRODUCTS.map(p=>p.label)), rows:rows.map(r=>[r.lc].concat(r.ex.map(p=>p.apd)))}}));
+      const am = MONTHS.map((_,i)=> sum(rows.flatMap(r=>r.ex.map(p=>p.am[i])))), rm = MONTHS.map((_,i)=> sum(rows.flatMap(r=>r.ex.map(p=>p.rm[i]))));
+      if(sum(am)+sum(rm)){ const pk = am.indexOf(Math.max(...am));
+        ec.push(card({title:'National monthly rhythm', badge:'all LCs',
+          takeaway:`Nationally, ${MONTHS[pk]} is the peak approvals month (${fmt(am[pk])} APD).`,
+          legend: legend([{name:'APD',color:C.a},{name:'REA',color:C.b}]),
+          chart: lineChart([{name:'APD',color:C.a,values:am},{name:'REA',color:C.b,values:rm}],{label:'National monthly APD and REA'}),
+          table:{head:['Month','APD','REA'], rows:MONTHS.map((m,i)=>[m,am[i],rm[i]])}})); }
+      const st = ['Applicants','Accepted','Approvals','Realised','Finished','Complete'];
+      const stv = st.map((_,i)=> sum(rows.flatMap(r=>r.ex.map(p=>p.stages[i]))));
+      if(sum(stv)) ec.push(card({title:'National exchange funnel', badge:'all LCs, all products',
+        chart: funnel(st.map((l,i)=>({label:l,v:stv[i]})),{label:'National exchange funnel'}),
+        table:{head:['Stage','Total'], rows:st.map((l,i)=>[l,stv[i]])}}));
+    }
+    root.appendChild(grid(ec));
+
+    root.appendChild(section('📣 Marketing, finance & people', 'Sign-ups, money and team size per LC'));
+    const oc = [];
+    const bySu = rows.filter(r=>r.su).sort((a,b)=>b.su-a.su);
+    if(bySu.length) oc.push(card({title:'Sign-ups planned by LC', badge: fmt(sum(bySu.map(r=>r.su)))+' SUs',
+      takeaway:`${bySu[0].lc} plans the most sign-ups (${fmt(bySu[0].su)}).`+(rows.length-bySu.length? ` ${rows.length-bySu.length} LC(s) have no SU plan yet.`:''),
+      chart: hBars(bySu.map(r=>r.lc), [{name:'SUs planned',color:C.a,values:bySu.map(r=>r.su)}], {left:96,label:'Sign-ups planned by LC'}),
+      table:{head:['LC','SUs planned','APD planned','SU→APD'], rows:bySu.map(r=>[r.lc,r.su,r.apd,pct(r.apd,r.su)])}}));
+    const byRev = rows.filter(r=>r.rev||r.dm).sort((a,b)=>b.rev-a.rev);
+    if(byRev.length) oc.push(card({title:'Revenue vs DM cost by LC', badge:'net '+fmt(sum(byRev.map(r=>r.rev-r.dm))),
+      takeaway: (byRev.filter(r=>r.dm>r.rev).length ? `Planning a loss: ${byRev.filter(r=>r.dm>r.rev).map(r=>r.lc).join(', ')}.` : 'Every LC with a finance plan expects revenue above DM cost.'),
+      legend: legend([{name:'Revenue',color:C.b},{name:'DM cost',color:C.a}]),
+      chart: hBars(byRev.map(r=>r.lc), [{name:'Revenue',color:C.b,values:byRev.map(r=>r.rev)},{name:'DM cost',color:C.a,values:byRev.map(r=>r.dm)}], {left:96,label:'Revenue and DM cost by LC'}),
+      table:{head:['LC','Revenue','DM cost','Net'], rows:byRev.map(r=>[r.lc,r.rev,r.dm,r.rev-r.dm])}}));
+    const byPpl = rows.filter(r=>r.members||r.team).sort((a,b)=>(b.members||b.team)-(a.members||a.team));
+    if(byPpl.length) oc.push(card({title:'Members goal vs team structure', badge: fmt(sum(byPpl.map(r=>r.members)))+' members goal',
+      takeaway:'Members goal (LC Overview) next to the people placed in the HR distribution.',
+      legend: legend([{name:'Members goal',color:C.a},{name:'Placed in HR structure',color:C.b}]),
+      chart: hBars(byPpl.map(r=>r.lc), [{name:'Members goal',color:C.a,values:byPpl.map(r=>r.members)},{name:'Placed in HR structure',color:C.b,values:byPpl.map(r=>r.team)}], {left:96,label:'Members goal and team structure by LC'}),
+      table:{head:['LC','Members goal','In HR structure'], rows:byPpl.map(r=>[r.lc,r.members,r.team])}}));
+    if(!oc.length) oc.push(card({title:'Marketing, finance & people', wide:true, empty:'No LC has filled MKT, finance or people numbers yet.'}));
+    root.appendChild(grid(oc));
+
+    root.appendChild(section('🧭 Direction & strategy', 'National battles, product priorities and strategy depth'));
+    const dc = [];
+    const cats = rows[0] ? rows[0].battleCats : [];
+    const natB = cats.map((c,i)=>{ const all = rows.flatMap(r=>r.bScores[i]); return {c, a:avg(all), n:all.length}; }).filter(z=>z.n).sort((a,b)=>b.a-a.a);
+    if(natB.length) dc.push(card({title:'National battles', badge: natB[0].n+' EB votes',
+      takeaway:`Across all LCs, the biggest battle is ${natB[0].c} (${natB[0].a.toFixed(1)}/5).`,
+      chart: hBars(natB.map(z=>z.c), [{name:'Average score',colors:natB.map(z=> z.a>=3.5?C.ord[2]: z.a>=2?C.ord[1]:C.ord[0]),values:natB.map(z=>Math.round(z.a*10)/10)}], {max:5,unit:'/5',label:'National average battle score'}),
+      table:{head:['Category','Average','Votes'], rows:natB.map(z=>[z.c,z.a.toFixed(2),z.n])}}));
+    const allOps = rows.flatMap(r=>r.ops);
+    const opsPts = ['oGV','oGTa','oGTe','iGV','iGTa','iGTe'].map(p=>{ const imp=[], eff=[];
+      allOps.forEach(d=>{ const r=rowOf(d.scores,p); if(!r) return; const v=k=>(r[k]===''||r[k]==null)?NaN:Number(r[k]);
+        const i=avg([v('profit'),v('marketReach'),v('marketShare'),v('lifecycle')]), e=avg([v('capacity'),v('risk')]); if(!isNaN(i)) imp.push(i); if(!isNaN(e)) eff.push(e); });
+      return {product:p, fam:p.slice(1).toLowerCase(), impact:avg(imp), effort:avg(eff), n:Math.min(imp.length,eff.length)}; });
+    if(opsPts.some(p=>p.n)){ const rk = opsPts.filter(p=>p.n).sort((a,b)=>(b.impact-b.effort)-(a.impact-a.effort));
+      dc.push(card({title:'National product priorities', badge: allOps.length+' EB answers',
+        takeaway:`Across all EBs, ${rk[0].product} is seen as the best bet; ${rk[rk.length-1].product} the lowest priority.`,
+        legend: legend([{name:'GV',color:C.gv},{name:'GTa',color:C.gta},{name:'GTe',color:C.gte}]),
+        chart: priorityMap(opsPts), table:{head:['Product','Impact','Effort','Answers'], rows:rk.map(p=>[p.product,p.impact.toFixed(2),p.effort.toFixed(2),p.n])}})); }
+    const bySt = rows.filter(r=>r.tactics||r.focuses).sort((a,b)=>b.tactics-a.tactics);
+    if(bySt.length){ const none = rows.filter(r=>!r.focuses).map(r=>r.lc);
+      dc.push(card({title:'Strategy depth by LC', badge: fmt(sum(rows.map(r=>r.tactics)))+' tactics',
+        takeaway: (none.length? `No strategy written yet: ${none.join(', ')}.` : 'Every LC has started its strategies.'),
+        legend: legend([{name:'Tactics written',color:C.a},{name:'With a deadline',color:C.b}]),
+        chart: hBars(bySt.map(r=>r.lc), [{name:'Tactics written',color:C.a,values:bySt.map(r=>r.tactics)},{name:'With a deadline',color:C.b,values:bySt.map(r=>r.dated)}], {left:96,label:'Tactics per LC'}),
+        table:{head:['LC','Seats with a strategy','Focuses','Tactics','With deadline'], rows:rows.map(r=>[r.lc, r.seatsWith+' / '+r.seatsTotal, r.focuses, r.tactics, r.dated])}})); }
+    if(!dc.length) dc.push(card({title:'Direction & strategy', wide:true, empty:'No LC has filled Day 1 scores or strategies yet.'}));
+    root.appendChild(grid(dc));
+
+    host.appendChild(root);
+  }
+
+  window.PlanViz = { render, renderNational };
 })();

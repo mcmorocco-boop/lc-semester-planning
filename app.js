@@ -226,7 +226,7 @@ function applyCollapseState(){
 
 function buildNav(){
   const nav = el('div',{class:'nav'});
-  if(STATE.kind==='mc') nav.appendChild(navLink('national_overview', '🌍', 'National Overview'));
+  if(STATE.kind==='mc') nav.appendChild(navLink('national_overview', '🌍', 'MC Overview'));
   nav.appendChild(navLink('overview_dash', '📊', 'LC Dashboard'));
   GROUPS.forEach(g=>{
     const mods = MODULES.filter(m=>m.day===g.day);
@@ -577,7 +577,7 @@ function renderDashboard(main){
   exch.forEach(([label,id,pcode])=>{
     const data = sectionData(id);
     const apd = funnelTotal(data,'funnel','approvals') || Number(data.goalApd)||0;
-    const rea = funnelTotal(data,'funnel','realised') || 0;
+    const rea = funnelTotal(data,'funnel','realised') || Number(data.goalRea)||0;
     totalApd += apd; totalRea += rea;
     tiles.appendChild(statTile(label, apd? (apd+' APD'):'—', rea? (rea+' REA'):'', pcode));
   });
@@ -642,19 +642,31 @@ const STATUS_LABEL = {good:'On track', warn:'At risk', stale:'Stale', none:'Not 
 
 async function renderNationalOverview(main){
   const panel = el('div',{class:'panel panel-wide'});
-  panel.appendChild(el('div',{class:'eyebrow'},['🌍 National Overview — MC view']));
-  panel.appendChild(el('h2',{},['Every LC, at a glance']));
+  panel.appendChild(el('div',{class:'eyebrow'},['🌍 MC Overview']));
+  panel.appendChild(el('h2',{},['Every LC’s plan, at a glance']));
   if(!window.SYNC.enabled) panel.appendChild(el('p',{class:'intro'},['The backend isn\u2019t connected yet, so this only shows LCs tried in this browser. Once the Apps Script backend is deployed, every LC\u2019s real data will show here.']));
 
   const all = await window.SYNC.loadNational();
   const byLC = Object.fromEntries(LCS.map(lc=>[lc, all.filter(s=>s.lc===lc)]));
+
+  // View picker: national rollup, or one LC's full dashboard (read from the national load, no extra calls).
+  const pickWrap = el('div',{class:'mc-view-pick'});
+  const pick = el('select',{class:'mc-view-select'});
+  pick.appendChild(el('option',{value:''},['All LCs — national view']));
+  LCS.forEach(lc=> pick.appendChild(el('option',{value:lc},['LC '+lc])));
+  pick.value = MC_VIEW || '';
+  pickWrap.appendChild(el('label',{},['View']));
+  pickWrap.appendChild(pick);
+  panel.appendChild(pickWrap);
+  pick.addEventListener('change', ()=>{ MC_VIEW = pick.value || null; main.innerHTML=''; renderNationalOverview(main); });
+  if(MC_VIEW){ renderMcLcView(panel, MC_VIEW, byLC[MC_VIEW]||[]); main.appendChild(panel); return; }
 
   const exchIds = ['goal_ogv','goal_ogta','goal_ogte','goal_igv','goal_igta','goal_igte'];
   const rows = LCS.map(lc=>{
     const secs = byLC[lc];
     const get = id => { const s = secs.find(x=>x.module===id); return (s && s.data) || {}; };
     let apd=0, rea=0;
-    exchIds.forEach(id=>{ const d=get(id); apd += funnelTotal(d,'funnel','approvals') || Number(d.goalApd)||0; rea += funnelTotal(d,'funnel','realised')||0; });
+    exchIds.forEach(id=>{ const d=get(id); apd += funnelTotal(d,'funnel','approvals') || Number(d.goalApd)||0; rea += funnelTotal(d,'funnel','realised') || Number(d.goalRea)||0; });
     const revenue = funnelTotal(get('goal_finance'),'revenue','total');
     const members = get('lc_overview').members;
     const comp = sectionCompletion(secs);
@@ -701,7 +713,7 @@ async function renderNationalOverview(main){
       const tr = el('tr',{style:'cursor:pointer;', onclick:()=>viewLC(r.lc)},[
         el('td',{},[el('span',{class:'status-dot status-'+r.touch.status, title:STATUS_LABEL[r.touch.status]}), ' '+r.lc]),
         el('td',{},[String(r.apd)]), el('td',{},[String(r.rea)]),
-        el('td',{},[r.revenue? r.revenue.toLocaleString():'—']), el('td',{},[r.members||'—']),
+        el('td',{},[r.revenue? r.revenue.toLocaleString():'—']), el('td',{},[r.members? String(r.members):'—']),
         el('td',{},[r.done+'/'+r.total]),
         el('td',{},[relativeDays(r.touch.days)]),
         el('td',{},[r.touch.lastBy||'—']),
@@ -712,7 +724,41 @@ async function renderNationalOverview(main){
   }
   staleToggle.addEventListener('change', renderTable);
   renderTable();
+
+  if(window.PlanViz && window.PlanViz.renderNational){
+    try{ window.PlanViz.renderNational(panel, {lcs:LCS, sectionsFor: lc=>byLC[lc]||[], moduleStorageIds, moduleById, onPick: lc=>{ MC_VIEW=lc; main.innerHTML=''; renderNationalOverview(main); }}); }
+    catch(e){ console.error('National analytics failed', e); }
+  }
   main.appendChild(panel);
+}
+
+// MC deep-dive into one LC: its goal tiles + the same Plan analytics the LC sees, read-only.
+let MC_VIEW = null;
+function renderMcLcView(panel, lc, secs){
+  const D = id=>{ const s = secs.find(x=>x.module===id); return (s && s.data) || {}; };
+  const comp = sectionCompletion(secs), touch = lcTouchInfo(secs);
+  panel.appendChild(el('div',{class:'mc-lc-head'},[
+    el('div',{},[
+      el('div',{class:'mc-lc-name'},['LC '+lc]),
+      el('div',{class:'mc-lc-meta'},[
+        el('span',{class:'status-dot status-'+touch.status}), ' '+STATUS_LABEL[touch.status]+' · '+comp.done+'/'+comp.total+' sections · last touched '+relativeDays(touch.days).toLowerCase()+(touch.lastBy? ' by '+touch.lastBy : ''),
+      ]),
+    ]),
+    el('button',{class:'btn btn-ghost', onclick:()=>{ MC_VIEW=null; viewLC(lc); }},['Open '+lc+'’s planning pages →']),
+  ]));
+  const exch = [['oGV','goal_ogv','ogv'],['oGTa','goal_ogta','ogta'],['oGTe','goal_ogte','ogte'],['iGV','goal_igv','igv'],['iGTa','goal_igta','igta'],['iGTe','goal_igte','igte']];
+  const tiles = el('div',{class:'tiles'});
+  let ta=0, tr=0;
+  exch.forEach(([label,id,pcode])=>{ const d=D(id); const apd = funnelTotal(d,'funnel','approvals') || Number(d.goalApd)||0; const rea = funnelTotal(d,'funnel','realised') || Number(d.goalRea)||0; ta+=apd; tr+=rea; tiles.appendChild(statTile(label, apd?(apd+' APD'):'—', rea?(rea+' REA'):'', pcode)); });
+  tiles.appendChild(statTile('Total exchange', ta+' APD', tr+' REA'));
+  const rev = funnelTotal(D('goal_finance'),'revenue','total');
+  tiles.appendChild(statTile('Revenue (finance plan)', rev? rev.toLocaleString() : '—', ''));
+  tiles.appendChild(statTile('#Members goal', D('lc_overview').members||'—', ''));
+  panel.appendChild(tiles);
+  if(window.PlanViz){
+    try{ window.PlanViz.render(panel, {sectionData:D, introText:'Everything LC '+lc+' has planned so far — read-only. Use the button above to open its planning pages.', moduleStorageIds, moduleById, openModule: async id=>{ MC_VIEW=null; await viewLC(lc); openModule(id); }}); }
+    catch(e){ console.error('LC analytics failed', e); }
+  }
 }
 
 async function viewLC(lc){
