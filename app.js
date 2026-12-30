@@ -58,11 +58,11 @@ function productLogo(code, cls){
 function readAuth(){ return window.SYNC.auth(); }
 function writeAuth(a){ window.SYNC.setAuth(a); }
 
-async function doLogin(password){
+async function doLogin(password, name){
   if(window.SYNC.enabled){
-    const out = await window.SYNC.login(password);
-    if(out.ok) return {ok:true, kind:out.kind, lc:out.lc, token:out.token};
-    return {ok:false};
+    const out = await window.SYNC.login(password, name);
+    if(out.ok) return {ok:true, kind:out.kind, lc:out.lc, token:out.token, name:out.name||null, roles:out.roles||null};
+    return {ok:false, error:out.error, lc:out.lc};
   }
   const pw = (password||'').trim().toLowerCase();
   if(MC_PASSWORD===pw) return {ok:true, kind:'mc', lc:null};
@@ -76,62 +76,48 @@ function renderGate(){
   const card = el('div',{class:'gate-card'},[
     el('img',{src:'haki-logo.svg', alt:'AIESEC in Morocco'}),
     el('h1',{},['LC Semester Planning']),
-    el('p',{class:'tag'},["Enter your LC's password to start planning the term with your EB."]),
+    el('p',{class:'tag'},["Write your full name exactly as it appears in the national contact list, then your LC's password."]),
   ]);
+  const nameInput = el('input',{type:'text', placeholder:'Full name (as in the national contact list)', autocomplete:'name', class:'gate-name'});
   const input = el('input',{type:'password', placeholder:'LC password', autocomplete:'off'});
   const err = el('p',{class:'err'});
   const btn = el('button',{class:'btn btn-primary go'},['Join →']);
   async function go(){
     btn.setAttribute('disabled','');
     err.textContent = 'Checking…';
-    const out = await doLogin(input.value);
+    let out;
+    try{ out = await doLogin(input.value, nameInput.value); }catch(e){ out = {ok:false, error:'network'}; }
     btn.removeAttribute('disabled');
-    if(out.ok){ writeAuth(out); err.textContent=''; boot(); }
-    else err.textContent = "That password doesn't match any LC. Check with your coach / MCVP OD&TM.";
+    if(out.ok){
+      const auth = {kind:out.kind, lc:out.lc, token:out.token};
+      if(out.kind==='lc'){ auth.name = out.name; auth.roles = out.roles; auth.role = (out.roles||[])[0]; }
+      writeAuth(auth); err.textContent=''; currentModuleId=null; boot(); return;
+    }
+    const msgs = {
+      name_required: 'Write your full name first — it has to match the national contact list.',
+      name_not_found: 'That name isn\u2019t on LC '+(out.lc||'')+'\u2019s EB list. Write your full name exactly as it appears in the national contact list (first and last name). If it\u2019s missing or misspelled there, ask your MCVP OD&TM.',
+      roster_unavailable: 'We couldn\u2019t check the EB list right now. Try again in a minute.',
+      network: 'Couldn\u2019t reach the server. Check your connection and try again.',
+    };
+    err.textContent = msgs[out.error] || "That password doesn't match any LC. Check with your coach / MCVP OD&TM.";
   }
   btn.addEventListener('click', go);
-  input.addEventListener('keydown', e=>{ if(e.key==='Enter') go(); });
-  card.appendChild(input); card.appendChild(btn); card.appendChild(err);
-  card.appendChild(el('p',{class:'note'},['Each LC has its own password.']));
+  [nameInput, input].forEach(i=> i.addEventListener('keydown', e=>{ if(e.key==='Enter') go(); }));
+  card.appendChild(nameInput); card.appendChild(input); card.appendChild(btn); card.appendChild(err);
+  card.appendChild(el('p',{class:'note'},['Each LC has its own password. MC: just the MC password.']));
   root.appendChild(el('div',{class:'gate-screen'},[card]));
 }
 
-function renderRolePicker(){
-  const root = document.getElementById('app');
-  root.innerHTML = '';
-  const a = readAuth();
-  const wrap = el('div',{class:'mode-wrap'},[
-    el('img',{src:'haki-logo.svg', alt:'AIESEC in Morocco'}),
-    el('h1',{},['Welcome, LC '+(a.lc||'')+'.']),
-    el('p',{class:'tag'},['Who are you on this EB? This decides which sections you can edit — everyone can still read the rest.']),
-  ]);
-  const nameInput = el('input',{type:'text', placeholder:'Your name', value:a.name||'', class:'name-input', autocomplete:'off'});
-  const nameErr = el('p',{class:'err'});
-  wrap.appendChild(el('div',{class:'name-field'},[el('label',{},['Your name (shown when you save a section):']), nameInput, nameErr]));
-  const grid = el('div',{class:'role-grid'});
-  function pickRole(r){
-    const name = nameInput.value.trim();
-    if(!name){ nameErr.textContent = 'Enter your name first — it gets saved next to anything you fill in.'; nameInput.focus(); return; }
-    writeAuth(Object.assign({}, a, {role:r.id, name}));
-    boot();
-  }
-  ROLES.forEach(r=>{
-    const b = el('button',{class:'role-card', onclick:()=>pickRole(r)},[r.label]);
-    grid.appendChild(b);
-  });
-  wrap.appendChild(grid);
-  if(a.kind==='mc'){
-    const sel = el('select',{});
-    LCS.forEach(lc=> sel.appendChild(el('option',{value:lc},[lc])));
-    sel.value = a.lc || LCS[0];
-    sel.addEventListener('change', ()=>{ writeAuth(Object.assign({}, a, {lc:sel.value})); renderRolePicker(); });
-    wrap.appendChild(el('div',{class:'mc-pick'},[el('label',{},['Viewing LC: ']), sel]));
-  }
-  wrap.appendChild(el('button',{class:'btn btn-ghost', style:'margin-top:22px;', onclick:()=>{ window.SYNC.clearAuth(); boot(); }},['Sign out']));
-  root.appendChild(el('div',{class:'mode-screen'},[wrap]));
-}
-
 /* ============================= SHELL ============================= */
+// A person's seats as shown to them: oGTa + oGTe are one "LCVP oGT" seat in the contact list.
+function seatGroups(roles){
+  const out = []; const rs = roles||[];
+  rs.forEach(r=>{
+    if((r==='ogta'||r==='ogte')){ if(!out.some(g=>g.id==='ogt')) out.push({id:'ogt', label:'LCVP oGT', ids:['ogta','ogte'].filter(x=>rs.includes(x))}); return; }
+    out.push({id:r, label:ROLE_LABEL[r]||r, ids:[r]});
+  });
+  return out;
+}
 let currentModuleId = null;
 
 async function boot(){
@@ -148,8 +134,10 @@ async function boot(){
     renderShell();
     return;
   }
-  if(!a.role || !a.name){ renderRolePicker(); return; }
-  STATE.lc = a.lc; STATE.role = a.role; STATE.kind = a.kind; STATE.name = a.name;
+  // LC sessions must come from the name-checked login (older sessions without a verified name sign in again).
+  if(!a.name || !Array.isArray(a.roles) || !a.roles.length){ window.SYNC.clearAuth(); renderGate(); return; }
+  STATE.lc = a.lc; STATE.kind = a.kind; STATE.name = a.name; STATE.roles = a.roles;
+  STATE.role = (a.role && a.roles.includes(a.role)) ? a.role : a.roles[0];
   STATE.sections = await window.SYNC.loadAll(STATE.lc);
   renderShell();
 }
@@ -161,9 +149,21 @@ function renderShell(){
   rail.appendChild(el('div',{class:'brand'},[el('img',{src:'haki-logo.svg',alt:''}), el('div',{},[el('div',{class:'name'},['LC Semester Planning']), el('div',{class:'sub'},['AIESEC in Morocco'])])]));
   rail.appendChild(el('div',{class:'role-pill'},[
     lcLogo(STATE.lc, 'lc-logo-badge'),
-    el('span',{},[STATE.kind==='mc' ? 'MC · viewing '+STATE.lc : 'LC '+STATE.lc+' · '+ROLE_LABEL[STATE.role]]),
-    el('button',{onclick:()=>{ window.SYNC.clearAuth(); currentModuleId=null; boot(); }},[STATE.kind==='mc' ? 'sign out' : 'switch']),
+    el('span',{},[STATE.kind==='mc' ? 'MC · viewing '+STATE.lc : (STATE.name+' · LC '+STATE.lc)]),
+    el('button',{onclick:()=>{ window.SYNC.clearAuth(); currentModuleId=null; boot(); }},['sign out']),
   ]));
+  if(STATE.kind==='lc'){
+    const seats = seatGroups(STATE.roles);
+    if(seats.length>1){
+      const sel = el('select',{class:'seat-select', title:'Which seat you are answering as on shared pages (scores, Our Success)'});
+      seats.forEach(g=> sel.appendChild(el('option',{value:g.id},[g.label])));
+      sel.value = seats.find(g=>g.ids.includes(STATE.role)).id;
+      sel.addEventListener('change', ()=>{ const g = seats.find(x=>x.id===sel.value); STATE.role = g.ids[0]; writeAuth(Object.assign({}, readAuth(), {role:STATE.role})); renderShell(); });
+      rail.appendChild(el('label',{class:'seat-pick'},[el('span',{},['Answering as']), sel]));
+    } else {
+      rail.appendChild(el('div',{class:'seat-line'},[seats[0] ? seats[0].label : '']));
+    }
+  }
   const overall = overallProgress();
   if(overall){
     const pct = overall.total ? Math.round(overall.done/overall.total*100) : 0;
@@ -459,8 +459,9 @@ const MOGX_ROLES = ['ogv','ogta','ogte','mkt'];
 function canEditPart(part){
   if(STATE.kind==='mc') return false;
   if(part.instancing==='perRole') return true; // everyone edits their own row
-  if(part.owner==='mogx') return MOGX_ROLES.includes(STATE.role);
-  return part.owner==='any' || part.owner===STATE.role;
+  const mine = (STATE.roles && STATE.roles.length) ? STATE.roles : [STATE.role];
+  if(part.owner==='mogx') return MOGX_ROLES.some(r=>mine.includes(r));
+  return part.owner==='any' || mine.includes(part.owner);
 }
 
 function renderPart(panel, modId, part){

@@ -57,8 +57,8 @@
 
     auth, setAuth, clearAuth,
 
-    async login(password){
-      if(window.SYNC.enabled) return call('login', {password});
+    async login(password, name){
+      if(window.SYNC.enabled) return call('login', {password, name});
       return {ok:false, error:'offline'}; // handled by caller via LC_PASSWORDS fallback
     },
 
