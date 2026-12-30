@@ -50,7 +50,7 @@ function productCodeFromId(id){
 // Official AIESEC exchange-program marks (from logos.aiesec.org) for everything
 // but iCX, which has no official global mark — that one stays a drawn icon.
 function productLogo(code, cls){
-  const ext = code==='icx' ? 'svg' : 'png';
+  const ext = code==='icx' ? 'svg' : 'png?c2'; // ?c2 = coloured marks (cache-bust from the white ones)
   return logoImg('logos/products/'+code+'.'+ext, code.toUpperCase()+' logo', cls);
 }
 
