@@ -369,9 +369,6 @@ LCVP_ROLES.forEach(role=>{
     intro:'Scaling-Up style: pick your focuses for the term, name the KPI(s) each one lives or dies by, then set exactly 3 tactics per KPI with a deadline.',
     topicList: TOPIC_FRAMEWORK[role.id], topicTitle:"This term's planning focus areas — choose your 3 Focuses from here",
     fields:[
-      {key:'positiveInferences', label:'Main positive inferences (previous strategies)', type:'textarea'},
-      {key:'negativeInferences', label:'Main negative inferences (previous strategies)', type:'textarea'},
-      {key:'changes', label:'Main changes to make this term', type:'list', addLabel:'Add a change'},
       {key:'focusPlan', label:'Focuses → KPIs → Tactics', type:'focusplan', addLabel:'Add focus'},
   ]});
   MODULES.push({id:'jd_'+role.id, label:'LCVP '+role.label.replace('LCVP ','')+' | JD', emoji:'📝', group:'strategy', owner:role.id,

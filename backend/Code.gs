@@ -122,7 +122,7 @@ function doPost(e){
   let req = {};
   try{ req = JSON.parse(e.postData.contents || '{}'); }catch(err){ return json({ok:false, error:'bad_request'}); }
   try{
-    const handlers = {login, load, save, submit, feedback, overview};
+    const handlers = {login, load, save, submit, feedback, overview, tr_load, tr_save, tr_photo, tr_done, tr_photo_get};
     const h = handlers[req.action];
     if(!h) return json({ok:false, error:'unknown_action'});
     return json(h(req));
@@ -281,3 +281,105 @@ function overview(req){
   return {ok:true, deadline:deadlineIso(c), lcs:LCS,
     sections: allSections().filter(s=>s.tool===DEFAULT_TOOL).map(s=>({lc:s.lc, module:s.module, status:s.status, updated:s.updated, submitted:s.submitted}))};
 }
+
+
+/* ================= EB to EB transition (lc-prereplanning) =================
+ * The transition pages log in with the Pre-Planning passwords (<lc>2728, no
+ * spaces) and send lc + password with every call. Three tabs, created on
+ * first use:
+ *   Transitions        LC|role · answers (JSON chunks) · status draft/done/analysed · Done at
+ *   Checkouts          LC|role · the handover-session photo (JPEG data URL in chunks)
+ *   TransitionOutputs  LC|role · the analysis written by the hourly Claude run (JSON chunks)
+ * After Done the answers are frozen; the MC can reopen by setting Status back to draft.
+ */
+const TR_HEAD = ['Key','LC','Role','Status','Updated','Done at'];
+const PH_HEAD = ['Key','LC','Role','Uploaded'];
+const OUT_HEAD = ['Key','LC','Role','Created'];
+const TR_ROLES = ['ogv','ogt','igv','mkt','tm','fnl'];
+function trSheet(name, head){
+  const ss = SpreadsheetApp.getActive(); let sh = ss.getSheetByName(name);
+  if(!sh){ sh = ss.insertSheet(name); sh.getRange(1,1,1,head.length).setValues([head]).setFontWeight('bold'); sh.setFrozenRows(1); }
+  return sh;
+}
+function trAuth(req){
+  const lc = canonLc(req.lc);
+  if(!lc) throw new Error('not_logged_in');
+  const want = lc.toLowerCase().replace(/\s+/g,'') + '2728';
+  const pw = String(req.pw||'').trim().toLowerCase();
+  const mc = String(config().mc_password||'').trim().toLowerCase();
+  if(pw !== want && !(mc && pw === mc)) throw new Error('not_logged_in');
+  if(TR_ROLES.indexOf(req.role) < 0) throw new Error('bad_role');
+  return {lc, role:req.role, key: lc + '|' + req.role};
+}
+function trRead(sh, head, key){
+  const row = findRow(sh, key); if(row < 0) return null;
+  const r = sh.getRange(row,1,1,head.length+DATA_COLS).getValues()[0];
+  return {row, r, text: r.slice(head.length).join('')};
+}
+function trWrite(sh, head, row, cells, text){
+  if(text.length > CHUNK*DATA_COLS) throw new Error('too_large');
+  const chunks = Array.from({length:DATA_COLS},(_,i)=>text.slice(i*CHUNK,(i+1)*CHUNK));
+  if(row < 0) row = sh.getLastRow()+1;
+  sh.getRange(row,1,1,head.length+DATA_COLS).setValues([cells.concat(chunks)]);
+}
+function iso(v){ return v instanceof Date ? v.toISOString() : (v||null); }
+
+function tr_load(req){
+  const a = trAuth(req);
+  const t = trRead(trSheet('Transitions',TR_HEAD), TR_HEAD, a.key);
+  const ph = trRead(trSheet('Checkouts',PH_HEAD), PH_HEAD, a.key);
+  const out = trRead(trSheet('TransitionOutputs',OUT_HEAD), OUT_HEAD, a.key);
+  let data = null, output = null;
+  try{ data = t && t.text ? JSON.parse(t.text) : null; }catch(e){}
+  try{ output = out && out.text ? JSON.parse(out.text) : null; }catch(e){}
+  return {ok:true, lc:a.lc, role:a.role, data,
+    status: t ? (t.r[3]||'draft') : 'draft', updated: t ? iso(t.r[4]) : null, doneAt: t ? iso(t.r[5]) : null,
+    photo: ph ? {uploaded: iso(ph.r[3])} : null, output, outputAt: out ? iso(out.r[3]) : null};
+}
+function tr_save(req){
+  const a = trAuth(req);
+  const lock = LockService.getScriptLock(); lock.waitLock(20000);
+  try{
+    const sh = trSheet('Transitions',TR_HEAD); const t = trRead(sh, TR_HEAD, a.key);
+    const status = t ? (t.r[3]||'draft') : 'draft';
+    if(status !== 'draft') return {ok:false, error:'already_done', status};
+    const now = new Date();
+    trWrite(sh, TR_HEAD, t ? t.row : -1, [a.key, a.lc, a.role, 'draft', now, ''], JSON.stringify(req.data||{}));
+    return {ok:true, updated: now.toISOString()};
+  } finally { lock.releaseLock(); }
+}
+function tr_photo(req){
+  const a = trAuth(req);
+  const img = String(req.image||'');
+  if(!/^data:image\/(jpeg|png|webp);base64,/.test(img)) return {ok:false, error:'bad_image'};
+  const lock = LockService.getScriptLock(); lock.waitLock(20000);
+  try{
+    const t = trRead(trSheet('Transitions',TR_HEAD), TR_HEAD, a.key);
+    if(t && t.r[3] && t.r[3] !== 'draft') return {ok:false, error:'already_done'};
+    const sh = trSheet('Checkouts',PH_HEAD); const ph = trRead(sh, PH_HEAD, a.key);
+    const now = new Date();
+    trWrite(sh, PH_HEAD, ph ? ph.row : -1, [a.key, a.lc, a.role, now], img);
+    return {ok:true, uploaded: now.toISOString()};
+  } finally { lock.releaseLock(); }
+}
+function tr_photo_get(req){
+  const a = trAuth(req);
+  const ph = trRead(trSheet('Checkouts',PH_HEAD), PH_HEAD, a.key);
+  return {ok:true, image: ph ? ph.text : null};
+}
+function tr_done(req){
+  const a = trAuth(req);
+  const lock = LockService.getScriptLock(); lock.waitLock(20000);
+  try{
+    const ph = trRead(trSheet('Checkouts',PH_HEAD), PH_HEAD, a.key);
+    if(!ph || !ph.text) return {ok:false, error:'photo_required'};
+    const sh = trSheet('Transitions',TR_HEAD); const t = trRead(sh, TR_HEAD, a.key);
+    if(t && t.r[3] && t.r[3] !== 'draft') return {ok:true, status:t.r[3], doneAt: iso(t.r[5])};
+    const now = new Date();
+    const text = req.data ? JSON.stringify(req.data) : (t ? t.text : '{}');
+    trWrite(sh, TR_HEAD, t ? t.row : -1, [a.key, a.lc, a.role, 'done', now, now], text);
+    return {ok:true, status:'done', doneAt: now.toISOString()};
+  } finally { lock.releaseLock(); }
+}
+// Run once from the editor to create the three tabs ahead of time (optional — they are created on first use).
+function setupTransitions(){ trSheet('Transitions',TR_HEAD); trSheet('Checkouts',PH_HEAD); trSheet('TransitionOutputs',OUT_HEAD); return 'ok'; }
