@@ -122,7 +122,7 @@ function doPost(e){
   let req = {};
   try{ req = JSON.parse(e.postData.contents || '{}'); }catch(err){ return json({ok:false, error:'bad_request'}); }
   try{
-    const handlers = {login, load, save, submit, feedback, overview, tr_load, tr_save, tr_photo, tr_done, tr_photo_get, pp_load, pp_save, pp_photo, pp_done};
+    const handlers = {login, load, save, submit, feedback, overview, tr_load, tr_save, tr_photo, tr_done, tr_photo_get, pp_load, pp_save, pp_photo, pp_done, mc_check, mc_data, mc_photo};
     const h = handlers[req.action];
     if(!h) return json({ok:false, error:'unknown_action'});
     return json(h(req));
@@ -456,3 +456,41 @@ function pp_done(req){
   } finally { lock.releaseLock(); }
 }
 function setupPrePlanning(){ trSheet('PrePlanning',TR_HEAD); trSheet('PrePlanningOutputs',OUT_HEAD); trSheet('Checkouts',PH_HEAD); return 'ok'; }
+
+
+/* ================= MC overview (lc-prereplanning /mc/) =================
+ * The MC password (Config → mc_password) unlocks every LC's transition and
+ * pre-planning answers, statuses, analyses and photos, plus the national
+ * analyses the hourly Claude run writes to "NationalOutputs" (Key = transition | preplanning).
+ */
+const NAT_HEAD = ['Key','Created'];
+function mcAuth(req){
+  const mc = String(config().mc_password||'').trim().toLowerCase();
+  if(!mc || String(req.pw||'').trim().toLowerCase() !== mc) throw new Error('not_logged_in');
+}
+function mc_check(req){ mcAuth(req); return {ok:true, kind:'mc'}; }
+function allRows(name, head){
+  const sh = trSheet(name, head); const n = sh.getLastRow(); if(n < 2) return [];
+  return sh.getRange(2,1,n-1,head.length+DATA_COLS).getValues().filter(r=>r[0]).map(r=>{
+    const text = r.slice(head.length).join(''); let data = null; try{ data = text ? JSON.parse(text) : null; }catch(e){}
+    return {r, data};
+  });
+}
+function mc_data(req){
+  mcAuth(req);
+  const pp = req.tool === 'preplanning';
+  const rows = allRows(pp ? 'PrePlanning' : 'Transitions', TR_HEAD).map(x=>({key:x.r[0], lc:x.r[1], role:x.r[2], status:x.r[3]||'draft',
+    updated:iso(x.r[4]), doneAt:iso(x.r[5]), data:x.data}));
+  const outputs = allRows(pp ? 'PrePlanningOutputs' : 'TransitionOutputs', OUT_HEAD).map(x=>({key:x.r[0], lc:x.r[1], role:x.r[2], created:iso(x.r[3]), output:x.data}));
+  const photos = allRows('Checkouts', PH_HEAD).map(x=>({key:x.r[0], lc:x.r[1], role:x.r[2], uploaded:iso(x.r[3])}))
+    .filter(p=> pp ? p.key.indexOf('pp|')===0 : p.key.indexOf('pp|')!==0);
+  const nat = trRead(trSheet('NationalOutputs', NAT_HEAD), NAT_HEAD, pp ? 'preplanning' : 'transition');
+  let national = null; try{ national = nat && nat.text ? JSON.parse(nat.text) : null; }catch(e){}
+  return {ok:true, tool: pp ? 'preplanning' : 'transition', lcs: LCS, rows, outputs, photos, national, nationalAt: nat ? iso(nat.r[1]) : null};
+}
+function mc_photo(req){
+  mcAuth(req);
+  const ph = trRead(trSheet('Checkouts',PH_HEAD), PH_HEAD, String(req.key||''));
+  return {ok:true, image: ph ? ph.text : null};
+}
+function setupNational(){ trSheet('NationalOutputs', NAT_HEAD); return 'ok'; }
