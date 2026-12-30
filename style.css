@@ -319,3 +319,9 @@ svg.quadrant{width:100%; max-width:460px; height:auto; background:var(--ink-1); 
 .et-sw{display:inline-block; width:12px; height:12px; border-radius:3px;}
 .et-table .wk-fill{box-shadow:none;}
 .et-note{font-size:11.5px; color:var(--paper-faint); margin-top:8px;}
+.pv-gantt-toggle{margin:2px 0 10px;}
+.pv-gantt .wk-first{min-width:220px;}
+.pv-gantt .wk-cell{height:26px;}
+.pv-gantt .wk-fill{height:16px;}
+.pv-entity-row td.wk-first{color:var(--paper-dim); font-weight:600;}
+.pv-entity-row .wk-fill{opacity:0.85; box-shadow:none;}

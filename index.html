@@ -12,8 +12,8 @@
 <link rel="icon" type="image/png" href="favicon.png">
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
 <meta name="theme-color" content="#070505">
-<link rel="stylesheet" href="style.css?v10">
-<link rel="stylesheet" href="neon.css?v10">
+<link rel="stylesheet" href="style.css?v11">
+<link rel="stylesheet" href="neon.css?v11">
 </head>
 <body>
 <div id="app"></div>
@@ -22,7 +22,7 @@
  * returning visitor can be stuck on the previous version. Compare with the live
  * build number and reload once onto the fresh page if it changed. */
 (function(){
-  var BUILD = 'v10';
+  var BUILD = 'v11';
   try{
     fetch('version.txt?t=' + Date.now(), {cache:'no-store'}).then(function(r){ return r.ok ? r.text() : ''; }).then(function(v){
       v = (v||'').trim();
@@ -35,10 +35,10 @@
   }catch(e){}
 })();
 </script>
-<script src="schema.js?v10"></script>
-<script src="sync.js?v10"></script>
-<script src="entity-timeline.js?v10"></script>
-<script src="dash.js?v10"></script>
-<script src="app.js?v10"></script>
+<script src="schema.js?v11"></script>
+<script src="sync.js?v11"></script>
+<script src="entity-timeline.js?v11"></script>
+<script src="dash.js?v11"></script>
+<script src="app.js?v11"></script>
 </body>
 </html>

@@ -116,7 +116,7 @@
   // Monthly stacked columns.
   function stackedCols(series, opts){
     opts = opts||{}; const COLS = opts.cols || MONTHS;
-    const W=560,H=230, l=44, r=12, t=14, b=28;
+    const W=opts.wide?1120:560,H=opts.wide?200:230, l=44, r=12, t=14, b=28;
     const totals = COLS.map((_,i)=> series.reduce((a,sr)=>a+num(sr.values[i]),0));
     const max = niceMax(Math.max(1,...totals));
     const slot = (W-l-r)/COLS.length, bw = Math.min(26, slot*0.62);
@@ -510,22 +510,61 @@
         takeaway:`Combined LC timeline, experiences timeline and every JD: ${MONTHS[pk]} is the heaviest month (${load[pk]} activities).`,
         chart: stackedCols([{name:'Planned activities',color:C.b,values:load}],{label:'Planned activities per month'}),
         table:{head:['Month','Activities'], rows:MONTHS.map((m,i)=>[m,load[i]])}})); }
-    // LC Timeline (week-based, one part per function)
-    if(typeof TIMELINE_FUNCTIONS!=='undefined' && typeof TIMELINE_WEEKS!=='undefined'){
-      const fnRows = TIMELINE_FUNCTIONS.map(fn=>{ const plan = D('lc_timeline__'+fn.id).plan; const acts = Array.isArray(plan) ? plan.filter(a=>a && a.label && (a.weeks||[]).length) : []; return {fn, acts}; });
-      const perWeek = TIMELINE_WEEKS.map((_,i)=> sum(fnRows.map(r=> r.acts.filter(a=>a.weeks.includes(i)).length)));
-      const totalActs = sum(fnRows.map(r=>r.acts.length));
-      if(totalActs){
-        const pk = perWeek.indexOf(Math.max(...perWeek));
-        const empty = fnRows.filter(r=>!r.acts.length).map(r=>r.fn.label);
-        sCards.push(card({title:'LC Timeline — weekly load', badge: totalActs+' activities', wide:true,
-          takeaway:`Busiest week: ${TIMELINE_WEEKS[pk].month} ${TIMELINE_WEEKS[pk].week} (${perWeek[pk]} activities running).` + (empty.length? ` Not planned yet: ${empty.join(', ')}.` : ' Every function has planned its timeline.'),
-          chart: stackedCols([{name:'Activities running',color:C.a,values:perWeek}], {cols:TIMELINE_WEEKS.map(w=>w.label), labelEvery:4, colLabel:(m)=>m.slice(0,3), tipLabel:(m,i)=>TIMELINE_WEEKS[i].month+' '+TIMELINE_WEEKS[i].week, label:'Activities running per week'}),
-          table:{head:['Function','Activities','Weeks covered'], rows:fnRows.map(r=>[r.fn.label, r.acts.length, new Set(r.acts.flatMap(a=>a.weeks)).size])}}));
-      }
-    }
     if(!sCards.length) sCards.push(card({title:'Strategy & execution', wide:true, empty:'No strategies or timelines yet. Each LCVP writes focuses → KPIs → tactics in their Strategy page.', go:go('strategy_ogv'), goLabel:'Open oGV strategy'}));
     root.appendChild(grid(sCards));
+
+    /* ===== LC TIMELINE ===== */
+    if(typeof TIMELINE_FUNCTIONS!=='undefined' && typeof TIMELINE_WEEKS!=='undefined'){
+      root.appendChild(section('📅 LC Timeline', 'What each function planned, week by week — next to the Entity Timeline'));
+      const tCards = [];
+      const fnRows = TIMELINE_FUNCTIONS.map(fn=>{ const plan = D('lc_timeline__'+fn.id).plan; const acts = Array.isArray(plan) ? plan.filter(a=>a && a.label && (a.weeks||[]).length) : []; return {fn, acts}; });
+      const totalActs = sum(fnRows.map(r=>r.acts.length));
+      if(!totalActs){
+        tCards.push(card({title:'LC Timeline', wide:true, empty:'No timeline yet. Each function adds its activities and weeks in the LC Timeline page (Day 3).', go:go('lc_timeline'), goLabel:'Open LC Timeline'}));
+      } else {
+        const perWeek = TIMELINE_WEEKS.map((_,i)=> sum(fnRows.map(r=> r.acts.filter(a=>a.weeks.includes(i)).length)));
+        const pk = perWeek.indexOf(Math.max(...perWeek));
+        const empty = fnRows.filter(r=>!r.acts.length).map(r=>r.fn.label);
+        const ganttHost = h('div',{class:'pv-gantt'});
+        const toggle = h('label',{class:'stale-toggle pv-gantt-toggle'},[h('input',{type:'checkbox'}), ' Show the Entity Timeline on top']);
+        const cb = toggle.querySelector('input');
+        function drawGantt(){
+          ganttHost.innerHTML = '';
+          const scroller = h('div',{class:'table-scroll wk-scroll'});
+          const table = h('table',{class:'wk-table pv-gantt-table'});
+          const months = h('tr',{class:'wk-months'},[h('th',{class:'wk-first', rowspan:'2'},['Activity'])]);
+          TIMELINE_MONTHS.forEach(m=> months.appendChild(h('th',{colspan:'4', class:'wk-month'},[m])));
+          const weeks = h('tr',{class:'wk-weeks'}); TIMELINE_WEEKS.forEach((w,i)=> weeks.appendChild(h('th',{class:'wk-w'+(i%4===0?' wk-mstart':'')},[w.week])));
+          table.appendChild(months); table.appendChild(weeks);
+          const groupRow = (label, color, count) => h('tr',{class:'wk-group'},[h('td',{colspan:String(TIMELINE_WEEKS.length+1), style:'--g:'+color},[label+(count!=null? '  ·  '+count+' activit'+(count===1?'y':'ies') : '')])]);
+          const actRow = (label, cellColor, extraClass) => {
+            const tr = h('tr',{class:extraClass||''},[h('td',{class:'wk-first'},[label.text])]);
+            TIMELINE_WEEKS.forEach((w,i)=>{ const c = cellColor(i); const td = h('td',{class:'wk-cell'+(i%4===0?' wk-mstart':'')}); if(c){ const f = h('span',{class:'wk-fill', style:'background:'+c}); hover(f, `<b>${label.text}</b><br>${label.who} · ${w.month} ${w.week}`); td.appendChild(f); } tr.appendChild(td); });
+            return tr;
+          };
+          if(cb.checked && typeof ENTITY_TIMELINE!=='undefined'){
+            table.appendChild(groupRow('Entity Timeline (MC)', '#888888'));
+            ENTITY_TIMELINE.items.forEach(it=> table.appendChild(actRow({text:it.label, who:'Entity · '+it.group}, i=> it.cells[i]||null, 'pv-entity-row')));
+          }
+          fnRows.forEach(r=>{
+            if(!r.acts.length) return;
+            table.appendChild(groupRow(r.fn.label, '#ff2d2d', r.acts.length));
+            r.acts.forEach(a=> table.appendChild(actRow({text:a.label, who:r.fn.label}, i=> a.weeks.includes(i) ? 'linear-gradient(180deg,#ff5a52,#d12128)' : null)));
+          });
+          scroller.appendChild(table); ganttHost.appendChild(scroller);
+        }
+        cb.addEventListener('change', drawGantt); drawGantt();
+        tCards.push(card({title:'LC Timeline — the whole EB', badge: totalActs+' activities', wide:true,
+          takeaway: `Busiest week: ${TIMELINE_WEEKS[pk].month} ${TIMELINE_WEEKS[pk].week} (${perWeek[pk]} activities running).` + (empty.length? ` Not planned yet: ${empty.join(', ')}.` : ' Every function has planned its timeline.'),
+          kpis: toggle, chart: ganttHost,
+          table:{head:['Function','Activity','Weeks'], rows: fnRows.flatMap(r=> r.acts.map(a=>[r.fn.label, a.label, a.weeks.slice().sort((x,y)=>x-y).map(i=>TIMELINE_WEEKS[i].label).join(', ')]))}}));
+        tCards.push(card({title:'Weekly load', badge:'activities running per week', wide:true,
+          takeaway:'How many activities are running at the same time each week — watch the peaks against national moments.',
+          chart: stackedCols([{name:'Activities running',color:C.a,values:perWeek}], {cols:TIMELINE_WEEKS.map(w=>w.label), wide:true, labelEvery:4, colLabel:(m)=>m.slice(0,3), tipLabel:(m,i)=>TIMELINE_WEEKS[i].month+' '+TIMELINE_WEEKS[i].week, label:'Activities running per week'}),
+          table:{head:['Function','Activities','Weeks covered'], rows:fnRows.map(r=>[r.fn.label, r.acts.length, new Set(r.acts.flatMap(a=>a.weeks)).size])}}));
+      }
+      root.appendChild(grid(tCards));
+    }
 
     panel.appendChild(root);
   }
